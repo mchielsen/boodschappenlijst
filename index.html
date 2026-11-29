@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="27-11 16:33">
+<meta name="app-version" content="29-11 16:14">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -313,6 +313,8 @@ main>*,#menuView>*,.stack>*{min-width:0}
 #setup .small{font-size:.85rem}
 .newhere{text-align:center;font-size:.9rem}
 .newhere .linkbtn{color:var(--accent);font-weight:600;font-size:.9rem}
+.storepill{flex:none;font-size:.7rem;font-weight:600;color:var(--ink-2,var(--muted));background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.senttag.bought{color:var(--muted);background:transparent;border:1px solid var(--line)}
 
 #lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .lockbox{width:100%;max-width:340px;display:grid;gap:14px;justify-items:center;text-align:center}
@@ -1118,12 +1120,46 @@ const DAYS=['Maandag','Dinsdag','Woensdag','Donderdag','Vrijdag','Zaterdag','Zon
 
 function meals(){return (view&&view.meals)||{}}
 function recipeKey(dish){return itemKey(dish)}
-function sameIng(a,b){a=itemKey(a);b=itemKey(b);return a===b||(a.length>=4&&b.length>=4&&(a.startsWith(b)||b.startsWith(a)))}
-// Geen voorstellen meer: alleen wat jullie zelf eerder bij dit gerecht hebben ingevuld
-function suggestIngs(dish){
-  const k=recipeKey(dish); if(!k) return [];
-  const mine=view.recipes&&view.recipes[k]; return Array.isArray(mine)?mine.slice():[];
+// "Ui (1)", "Uien" en "2 uien" zijn hetzelfde ingrediënt; "Macaroni" en "Macaronigroenten" niet
+function baseKey(t){return itemKey(String(t).replace(/\([^)]*\)/g,' ')).split(' ').filter(w=>w&&!/^\d/.test(w)).join(' ')}
+const STEMS=new Map();
+function stemKey(t){let v=STEMS.get(t); if(v===undefined){v=baseKey(t).split(' ').map(w=>w.replace(/([aeiou])\1/g,'$1').replace(/(en|s)$/,'')).join(' '); if(STEMS.size>5000) STEMS.clear(); STEMS.set(t,v)} return v}
+function sameIng(a,b){a=stemKey(a);b=stemKey(b); if(!a||!b) return false;
+  return a===b||(a.length>=4&&b.length>=4&&Math.abs(a.length-b.length)<=3&&(a.startsWith(b)||b.startsWith(a)))}
+// Geen voorstellen: alleen wat jullie zelf eerder bij dit gerecht hebben ingevuld.
+// Ook bij een typfout ("Macaronni") of een langere naam ("Macaroni met kaas") pakt de app jullie gerecht.
+function findRecipe(dish){
+  const k=recipeKey(dish), R=(view&&view.recipes)||{}; if(!k) return null;
+  if(Array.isArray(R[k])) return {key:k,ings:R[k]};
+  let best=null, score=99;
+  for(const r of Object.keys(R)){
+    if(!Array.isArray(R[r])||!R[r].length) continue;
+    const lim=r.length>=8?2:r.length>=5?1:0;
+    if(lim){const d=osa(k,r); if(d<=lim){ if(d<score){best=r;score=d} continue }}
+    if(r.length>=4&&(' '+k+' ').includes(' '+r+' ')){const sc=5-r.length/100; if(sc<score){best=r;score=sc}}
+  }
+  return best?{key:best,ings:R[best]}:null;
 }
+function suggestIngs(dish){const r=findRecipe(dish); return r?r.ings.slice():[]}
+// Waar staat dit ingrediënt nu? Kijkt naar de echte lijsten, dus klopt ook na afvinken of weghalen
+function ingStatus(g){
+  const shops=new Set(shopLists().map(l=>l.id)); let bought=false;
+  for(const it of Object.values(view.items||{})){
+    if(!shops.has(it.listId)||!sameIng(it.text,g.text)) continue;
+    if(!it.done) return {s:'op',list:view.lists[it.listId]};
+    bought=true;
+  }
+  return {s:(bought&&g.sent)?'gekocht':''};
+}
+// Bij welke winkel haal je het? Eerst wat jullie zelf kozen, dan vlees naar de slager, anders de gekozen lijst
+function storeFor(text,t){
+  const shops=shopLists(), k=stemKey(text), pick=view.ingStore&&view.ingStore[k];
+  const own=shops.find(l=>l.id===pick); if(own) return own;
+  const butcher=shops.find(l=>/slager/i.test(l.name));
+  if(butcher&&classify(text)==='vlees') return butcher;
+  return t||menuTarget();
+}
+function shortName(n){return n.length>11?n.slice(0,10)+'…':n}
 function mkIngs(texts){return texts.map(t=>({id:newId(),text:t,on:true,sent:false}))}
 
 function pad2(n){return String(n).padStart(2,'0')}
@@ -1140,7 +1176,7 @@ function menuTarget(){
   return shops.find(l=>l.id===UI.target)||shops.find(l=>isGrouped(l))||shops[0];
 }
 function toSend(){
-  const out=[]; weekDates(UI.week).forEach(d=>{const m=meals()[isoOf(d)]; if(m) m.ings.forEach(g=>{if(g.on&&!g.sent) out.push(g)})});
+  const out=[]; weekDates(UI.week).forEach(d=>{const m=meals()[isoOf(d)]; if(m) m.ings.forEach(g=>{if(g.on&&!ingStatus(g).s&&!out.some(x=>sameIng(x.text,g.text))) out.push(g)})});
   return out;
 }
 
@@ -1171,17 +1207,21 @@ function renderMenu(){
     if(!m){
       h+='<form class="dishform"><input type="text" class="dishin" list="dishList" placeholder="Wat eten we?'+(dayHint(i)?' ('+esc(dayHint(i))+')':'')+'" maxlength="80" enterkeyhint="done" autocomplete="off" aria-label="Gerecht op '+DAYS[i]+'"></form>';
     }else{
-      const shut=isFolded(iso), nOn=m.ings.filter(g=>g.on).length, nSent=m.ings.filter(g=>g.sent).length;
+      const shut=isFolded(iso), st=new Map(m.ings.map(g=>[g.id,ingStatus(g)]));
+      const nOp=m.ings.filter(g=>st.get(g.id).s==='op').length, nBuy=m.ings.filter(g=>st.get(g.id).s==='gekocht').length, nTodo=m.ings.filter(g=>g.on&&!st.get(g.id).s).length;
+      const tgt=menuTarget();
       h+='<div class="dishrow"><button class="fold" type="button" data-mact="fold" aria-expanded="'+!shut+'" aria-label="Boodschappen '+(shut?'tonen':'verbergen')+'">'+CHEV+'</button>'
         +'<button class="dishname" type="button" data-mact="dish">'+esc(m.dish)+'</button><button class="x" type="button" data-mact="delmeal" aria-label="Gerecht weghalen">'+XSVG+'</button></div>';
       if(shut) h+='<button class="foldsum" type="button" data-mact="fold">'+(m.ings.length
-          ?m.ings.length+(m.ings.length===1?' ingrediënt':' ingrediënten')+(nSent?' · '+nSent+' op lijst':nOn<m.ings.length?' · '+nOn+' kopen':'')
+          ?m.ings.length+(m.ings.length===1?' ingrediënt':' ingrediënten')+(nOp?' · '+nOp+' op lijst':'')+(nBuy?' · '+nBuy+' gekocht':'')+(nTodo?' · '+nTodo+' nog op te zetten':'')
           :'Nog geen ingrediënten')+'</button>';
-      else if(m.ings.length) h+='<ul class="ings">'+m.ings.map(g=>'<li class="ing'+(g.on?'':' off')+(g.sent?' sent':'')+'" data-ing="'+esc(g.id)+'">'
+      else if(m.ings.length) h+='<ul class="ings">'+m.ings.map(g=>{const S=st.get(g.id); return '<li class="ing'+(g.on?'':' off')+(S.s?' sent':'')+'" data-ing="'+esc(g.id)+'">'
         +'<button class="check" type="button" data-mact="tog" aria-pressed="'+!!g.on+'" aria-label="'+(g.on?'Heb ik al: ':'Toch kopen: ')+esc(g.text)+'">'+CHECK+'</button>'
         +'<button class="txt" type="button" data-mact="ing">'+esc(g.text)+'</button>'
-        +(g.sent?'<span class="senttag">op lijst</span>':'')
-        +'<button class="x" type="button" data-mact="deling" aria-label="Weghalen: '+esc(g.text)+'">'+XSVG+'</button></li>').join('')+'</ul>';
+        +(S.s==='op'?'<span class="senttag">op '+esc(shortName(S.list.name))+'</span>'
+          :S.s==='gekocht'?'<span class="senttag bought">gekocht</span>'
+          :g.on&&tgt?'<button class="storepill" type="button" data-mact="store" aria-label="Winkel voor '+esc(g.text)+' wisselen">'+esc(shortName(storeFor(g.text,tgt).name))+'</button>':'')
+        +'<button class="x" type="button" data-mact="deling" aria-label="Weghalen: '+esc(g.text)+'">'+XSVG+'</button></li>'}).join('')+'</ul>';
       else if(!shut) h+='<p class="noings">Voeg toe wat je nodig hebt (met komma\'s meerdere tegelijk); de app onthoudt het voor dit gerecht.</p>';
       if(!shut) h+='<form class="ingform"><input type="text" class="ingin" placeholder="+ Ingrediënt" maxlength="80" enterkeyhint="done" autocomplete="off" aria-label="Ingrediënt toevoegen"></form>';
     }
@@ -1214,7 +1254,8 @@ function setDish(date,dish){
   if(!dish){ if(old) queue([{type:'setMeal',date,meal:null}]); return }
   if(old&&recipeKey(old.dish)===recipeKey(dish)){old.dish=dish;saveMeal(date,old,false);return}
   setFolded(date,false);
-  const ings=mkIngs(suggestIngs(dish));
+  const hit=findRecipe(dish), ings=mkIngs(hit?hit.ings:[]);
+  if(hit&&hit.key!==recipeKey(dish)) toast('Ingrediënten van "'+cap(hit.key)+'" gebruikt. Pas ze gerust aan.');
   saveMeal(date,{dish,ings,by:byValue(),t:Date.now()},false);
   if(!ings.length) setTimeout(()=>{const f=document.querySelector('.day[data-date="'+date+'"] .ingin');if(f)f.focus()},50);
 }
@@ -1227,19 +1268,14 @@ function inlineEdit(btn,value,save){
 }
 function sendMenu(){
   const t=view.lists[$('menuTarget')?.value]||menuTarget(); if(!t) return;
-  // Vlees gaat naar de slager als jullie daar een lijst voor hebben
-  const butcher=shopLists().find(l=>/slager/i.test(l.name)&&l.id!==t.id);
-  const ds=weekDates(UI.week).map(isoOf);
-  const exist={}; const existing=id=>{if(!exist[id]){const mp=new Map(); itemsOf(id).forEach(i=>{const k=itemKey(i.text); if(!mp.has(k)||!i.done) mp.set(k,i)}); exist[id]=mp} return exist[id]};
-  const ops=[], seen=new Set(), per={}; let had=0;
+  const ds=weekDates(UI.week).map(isoOf), all=Object.values(view.items||{});
+  const ops=[], seen=[], per={};
   ds.forEach(d=>{const m=mealOf(d); if(!m) return; let ch=false;
-    m.ings.forEach(g=>{ if(!g.on||g.sent) return; g.sent=true; ch=true;
-      const k=itemKey(g.text); if(seen.has(k)) return; seen.add(k);
-      const L=(butcher&&classify(g.text)==='vlees')?butcher:t;
-      const hit=existing(L.id).get(k);
-      if(hit&&!hit.done){had++;return}
-      per[L.name]=(per[L.name]||0)+1;
-      if(hit){ops.push({type:'setDone',id:hit.id,done:false});return}
+    m.ings.forEach(g=>{ if(!g.on||ingStatus(g).s) return; g.sent=true; ch=true;
+      if(seen.some(x=>sameIng(x,g.text))) return; seen.push(g.text);
+      const L=storeFor(g.text,t); per[L.name]=(per[L.name]||0)+1;
+      const old=all.find(i=>i.listId===L.id&&i.done&&sameIng(i.text,g.text));
+      if(old){ops.push({type:'setDone',id:old.id,done:false});return}
       ops.push({type:'addItem',id:newId(),listId:L.id,text:cap(g.text),by:byValue()});
     });
     if(ch) ops.push({type:'setMeal',date:d,meal:m});
@@ -1247,7 +1283,7 @@ function sendMenu(){
   if(!ops.length) return;
   queue(ops);
   const parts=Object.entries(per).map(([n,c])=>c+' op '+n);
-  toast((parts.length?parts.join(', ')+' gezet':'Niets nieuws op de lijst')+(had?' ('+had+' stond'+(had===1?'':'en')+' er al op)':'')+'.');
+  toast(parts.length?parts.join(', ')+' gezet.':'Alles stond er al op.');
 }
 
 $('menuView').addEventListener('submit',e=>{
@@ -1274,6 +1310,8 @@ $('menuView').addEventListener('click',e=>{
   if(a==='dish'){inlineEdit(b,m.dish,v=>setDish(date,v));return}
   if(a==='delmeal'){queue([{type:'setMeal',date,meal:null}]);toast('"'+m.dish+'" weggehaald');return}
   if(!g) return;
+  if(a==='store'){const shops=shopLists(), cur=storeFor(g.text,menuTarget()), nx=shops[(shops.findIndex(l=>l.id===cur.id)+1)%shops.length];
+    queue([{type:'setIngStore',key:stemKey(g.text),listId:nx.id}]); return}
   if(a==='tog'){g.on=!g.on; if(g.on) g.sent=false; saveMeal(date,m,false);return}
   if(a==='deling'){m.ings=m.ings.filter(x=>x!==g); saveMeal(date,m,true);return}
   if(a==='ing'){inlineEdit(b,g.text,v=>{if(!v){m.ings=m.ings.filter(x=>x!==g)}else{g.text=cap(v);g.sent=false} saveMeal(date,m,true)});return}
@@ -1387,6 +1425,7 @@ function applyOp(s, op){
     case 'deleteItem': delete s.items[op.id]; break;
     case 'setMeal': s.meals=s.meals||{}; if(op.date){ if(op.meal) s.meals[op.date]=op.meal; else delete s.meals[op.date] } break;
     case 'setRecipe': s.recipes=s.recipes||{}; if(op.key){ if(op.ings&&op.ings.length) s.recipes[op.key]=op.ings; else delete s.recipes[op.key] } break;
+    case 'setIngStore': s.ingStore=s.ingStore||{}; if(op.key){ if(op.listId) s.ingStore[op.key]=op.listId; else delete s.ingStore[op.key] } break;
     case 'addIdea': s.ideas=s.ideas||{}; if(op.id&&!s.ideas[op.id]) s.ideas[op.id]={id:op.id,text:op.text||'',url:op.url||'',by:op.by||'',createdAt:now}; break;
     case 'editIdea': if(s.ideas&&s.ideas[op.id]){s.ideas[op.id].text=op.text||'';s.ideas[op.id].url=op.url||''} break;
     case 'delIdea': if(s.ideas) delete s.ideas[op.id]; break;
@@ -1715,6 +1754,7 @@ function fixState(s){
   if(!s.meals||Array.isArray(s.meals)) s.meals={};
   if(!s.recipes||Array.isArray(s.recipes)) s.recipes={};
   if(!s.ideas||Array.isArray(s.ideas)) s.ideas={};
+  if(!s.ingStore||Array.isArray(s.ingStore)) s.ingStore={};
   s.version=+s.version||0; return s;
 }
 function persist(){
