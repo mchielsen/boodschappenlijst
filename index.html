@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="29-11 16:55">
+<meta name="app-version" content="29-11 17:00">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -496,7 +496,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v51';
+const APP_BUILD='boodschappenlijst-v52';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -1225,29 +1225,38 @@ const AMT_UNITS={g:['g',1],gr:['g',1],gram:['g',1],kg:['g',1000],kilo:['g',1000]
   st:['',1],stuk:['',1],stuks:['',1],teen:['tenen',1],tenen:['tenen',1],teentje:['tenen',1],teentjes:['tenen',1]};
 const AMT_PLUR={zak:'zakken',zakje:'zakjes',pak:'pakken',pakje:'pakjes',blik:'blikken',blikje:'blikjes',pot:'potten',potje:'potjes',bos:'bossen',bosje:'bosjes',fles:'flessen',bakje:'bakjes',doos:'dozen',krop:'kroppen',rol:'rollen',tube:'tubes',stengel:'stengels',plak:'plakken'};
 const AMT_SING=Object.fromEntries(Object.entries(AMT_PLUR).map(([a,b])=>[b,a]));
+const numOf=x=>parseFloat(String(x).replace(',','.'));
+// Eén hoeveelheid: "500 g", "2× 500 g", "1 zak", "3 tenen", "2"
+function parseAmtPart(p){
+  const m=String(p).trim().match(/^(?:(\d+(?:[.,]\d+)?)\s*[x×]\s*)?(\d+(?:[.,]\d+)?)\s*([a-z]+)?$/i); if(!m) return null;
+  let u=(m[3]||'').toLowerCase(); u=AMT_SING[u]||u; const U=AMT_UNITS[u]||[u,1];
+  return {cnt:m[1]?numOf(m[1]):1, n:numOf(m[2])*U[1], u:U[0]};
+}
 function splitAmt(t){
-  t=String(t); let inner=null, name=t;
-  const m=t.match(/\(([^)]*)\)\s*$/); if(m){inner=m[1];name=t.slice(0,m.index).trim()}
-  const src=inner!=null?inner:t;
-  const q=src.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:[x×]\s*(\d+(?:[.,]\d+)?)\s*)?([a-z]+)?(?=\s|$)/i);
-  if(!q) return {name,amt:null,raw:inner};
-  let n=parseFloat(q[1].replace(',','.')); if(q[2]) n*=parseFloat(q[2].replace(',','.'));
-  let u=(q[3]||'').toLowerCase(); u=AMT_SING[u]||u;
-  const U=AMT_UNITS[u]||[u,1];
-  if(inner==null) name=t.replace(q[0],' ').replace(/\s+/g,' ').trim()||t;
-  else if(src.replace(q[0],'').trim()) return {name,amt:null,raw:inner}; // bijv. "half blik" of "2 el, fijn"
-  return {name,amt:{n:n*U[1],u:U[0]},raw:inner};
+  t=String(t); const m=t.match(/\(([^)]*)\)\s*$/);
+  if(m){const parts=m[1].split('+').map(parseAmtPart); return {name:t.slice(0,m.index).trim(),parts:parts.every(Boolean)?parts:null,raw:m[1]}}
+  // hoeveelheid los in de tekst: "Rundergehakt 400 gram"
+  const q=t.match(/(?:^|\s)((?:\d+(?:[.,]\d+)?\s*[x×]\s*)?\d+(?:[.,]\d+)?(?:\s*[a-z]+)?)(?=\s|$)/i), pp=q&&parseAmtPart(q[1]);
+  if(pp) return {name:t.replace(q[0],' ').replace(/\s+/g,' ').trim()||t,parts:[pp],raw:null};
+  return {name:t,parts:null,raw:null};
 }
 function fmtAmt(a){
   let n=a.n,u=a.u; if(u==='g'&&n>=1000&&n%100===0){n=n/1000;u='kg'} if(u==='ml'&&n>=1000&&n%100===0){n=n/1000;u='l'}
   if(n>1&&AMT_PLUR[u]) u=AMT_PLUR[u];
   return String(Math.round(n*100)/100).replace('.',',')+(u?' '+u:'');
 }
+// Gewicht en inhoud als losse porties ("2× 500 g": makkelijk bestellen en invriezen), aantallen optellen ("Ui (3)")
 function combineAmts(texts){
-  const parts=texts.map(splitAmt), name=cap(parts[0].name);
-  const sums={}, rest=[];
-  parts.forEach(p=>{ if(p.amt){sums[p.amt.u]=(sums[p.amt.u]||0)+p.amt.n} else if(p.raw) rest.push(p.raw) });
-  const out=Object.entries(sums).map(([u,n])=>fmtAmt({n,u})).concat(rest);
+  const P=texts.map(splitAmt), name=cap(P[0].name), portions=new Map(), counts=new Map(), rest=[];
+  P.forEach(p=>{
+    if(p.parts) p.parts.forEach(x=>{
+      if(x.u==='g'||x.u==='ml'){const k=x.n+'|'+x.u, o=portions.get(k)||{n:x.n,u:x.u,cnt:0}; o.cnt+=x.cnt; portions.set(k,o)}
+      else counts.set(x.u,(counts.get(x.u)||0)+x.n*x.cnt);
+    });
+    else if(p.raw&&!rest.includes(p.raw)) rest.push(p.raw);
+  });
+  const out=[...portions.values()].sort((a,b)=>b.n-a.n).map(o=>(o.cnt>1?String(o.cnt).replace('.',',')+'× ':'')+fmtAmt(o))
+    .concat([...counts].map(([u,n])=>fmtAmt({n,u}))).concat(rest);
   return out.length?name+' ('+out.join(' + ')+')':name;
 }
 // Bij welke winkel haal je het? Eerst wat jullie zelf kozen, dan vlees naar de slager, anders de gekozen lijst
@@ -1400,7 +1409,7 @@ function sendMenu(){
     const open=all.find(i=>i.listId===L.id&&!i.done&&sameIng(i.text,gr.texts[0]));
     if(open){ // staat er al op: hoeveelheid erbij optellen als dat kan
       const a=splitAmt(open.text);
-      if(a.amt){ops.push({type:'renameItem',id:open.id,text:combineAmts([open.text,...gr.texts])}); per[L.name]=(per[L.name]||0)+1}
+      if(a.parts){ops.push({type:'renameItem',id:open.id,text:combineAmts([open.text,...gr.texts])}); per[L.name]=(per[L.name]||0)+1}
       else had++;
       return;
     }
