@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="29-11 17:00">
+<meta name="app-version" content="29-11 17:08">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -328,6 +328,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 .mvhint{margin:0;font-size:.78rem;color:var(--muted)}
 /* Typfout-melding onderin, zodat je hem ziet waar je ook typt */
 .panel.typo{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:60;max-width:560px;margin:0 auto;box-shadow:0 8px 28px rgba(0,0,0,.18);max-height:50vh;overflow:auto;background:var(--card)}
+.menusend .btn{flex:1 1 100%}
 
 #lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .lockbox{width:100%;max-width:340px;display:grid;gap:14px;justify-items:center;text-align:center}
@@ -496,7 +497,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v52';
+const APP_BUILD='boodschappenlijst-v53';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -1281,7 +1282,7 @@ UI.week=new Date().getDay()===0?1:0; // op zondag plan je de week erna
 
 function menuTarget(){
   const shops=shopLists(); if(!shops.length) return null;
-  return shops.find(l=>l.id===UI.target)||shops.find(l=>isGrouped(l))||shops[0];
+  return shops.find(l=>isGrouped(l))||shops[0]; // standaard de supermarkt; per ingrediënt te wijzigen met het winkelknopje
 }
 function toSend(){
   const out=[]; weekDates(UI.week).forEach(d=>{const m=meals()[isoOf(d)]; if(m) m.ings.forEach(g=>{if(g.on&&!ingStatus(g).s&&!out.some(x=>sameIng(x.text,g.text))) out.push(g)})});
@@ -1343,7 +1344,7 @@ function renderMenu(){
   const t=menuTarget(), n=toSend().length;
   h+='<div class="menusend">'+(t
     ?'<div class="row"><button class="btn" type="button" data-mact="send"'+(n?'':' disabled')+'>'+(n?'Zet '+n+(n===1?' boodschap':' boodschappen')+' op':(planned?'Alles staat al op':'Nog niets gepland'))+'</button>'
-     +'<select id="menuTarget" aria-label="Op welke lijst">'+shopLists().map(l=>'<option value="'+esc(l.id)+'"'+(l.id===t.id?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select></div>'
+     +'</div>'
     :'<p class="hint">Maak eerst een boodschappenlijst om ingrediënten op te zetten.</p>')+'</div>';
   mv.innerHTML=h;
   if(!refocus&&UI.menuRefocus){refocus=UI.menuRefocus;UI.menuRefocus=null}
@@ -1393,7 +1394,7 @@ function inlineEdit(btn,value,save){
   inp.addEventListener('blur',()=>fin(true));
 }
 function sendMenu(){
-  const t=view.lists[$('menuTarget')?.value]||menuTarget(); if(!t) return;
+  const t=menuTarget(); if(!t) return;
   const ds=weekDates(UI.week).map(isoOf), all=Object.values(view.items||{});
   // Alles wat nog op de lijst moet, per ingrediënt samengenomen (ook als het op meerdere dagen staat)
   const groups=[], changed=new Map();
@@ -1457,7 +1458,6 @@ $('menuView').addEventListener('click',e=>{
   if(a==='deling'){m.ings=m.ings.filter(x=>x!==g); saveMeal(date,m,true);return}
   if(a==='ing'){inlineEdit(b,g.text,v=>{if(!v){m.ings=m.ings.filter(x=>x!==g)}else{g.text=cap(v);g.sent=false} saveMeal(date,m,true); if(v) checkIngs(date,[g])});return}
 });
-$('menuView').addEventListener('change',e=>{if(e.target.id==='menuTarget'){UI.target=e.target.value;lsSet('bs-target',UI.target)}});
 // Opslaan zodra je het veld verlaat of op Enter drukt, ook als het toetsenbord geen "Klaar" stuurt
 const MENU_INPUTS='.dishin,.ingin,.ideain';
 $('menuView').addEventListener('keydown',e=>{
