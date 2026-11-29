@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="29-11 16:20">
+<meta name="app-version" content="29-11 16:43">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -484,7 +484,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v47';
+const APP_BUILD='boodschappenlijst-v48';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -1137,7 +1137,10 @@ function findRecipe(dish){
   for(const r of Object.keys(R)){
     if(!Array.isArray(R[r])||!R[r].length) continue;
     const lim=r.length>=8?2:r.length>=5?1:0;
-    if(lim){const d=osa(k,r); if(d<=lim){ if(d<score){best=r;score=d} continue }}
+    // typfout: zelfde aantal woorden, korte woorden (zoals "A" of "met") moeten precies kloppen
+    const kw=k.split(' '), rw=r.split(' ');
+    const shortOk=kw.length===rw.length&&kw.every((w,i)=>w.length>3||w===rw[i]);
+    if(lim&&shortOk){const d=osa(k,r); if(d<=lim){ if(d<score){best=r;score=d} continue }}
     if(r.length>=4&&(' '+k+' ').includes(' '+r+' ')){const sc=5-r.length/100; if(sc<score){best=r;score=sc}}
   }
   return best?{key:best,ings:R[best]}:null;
@@ -1145,13 +1148,46 @@ function findRecipe(dish){
 function suggestIngs(dish){const r=findRecipe(dish); return r?r.ings.slice():[]}
 // Waar staat dit ingrediënt nu? Kijkt naar de echte lijsten, dus klopt ook na afvinken of weghalen
 function ingStatus(g){
+  // Alleen wat vanuit het weekmenu op de lijst is gezet telt als "op lijst"; zo telt 500 g gehakt op maandag
+  // en 500 g op woensdag niet als één keer
+  if(!g.sent) return {s:''};
   const shops=new Set(shopLists().map(l=>l.id)); let bought=false;
   for(const it of Object.values(view.items||{})){
     if(!shops.has(it.listId)||!sameIng(it.text,g.text)) continue;
     if(!it.done) return {s:'op',list:view.lists[it.listId]};
     bought=true;
   }
-  return {s:(bought&&g.sent)?'gekocht':''};
+  return {s:bought?'gekocht':''};
+}
+// Hoeveelheden optellen: "Gehakt (500 g)" + "Gehakt (500 g)" → "Gehakt (1000 g)"
+const AMT_UNITS={g:['g',1],gr:['g',1],gram:['g',1],kg:['g',1000],kilo:['g',1000],ml:['ml',1],l:['ml',1000],liter:['ml',1000],
+  st:['',1],stuk:['',1],stuks:['',1],teen:['tenen',1],tenen:['tenen',1],teentje:['tenen',1],teentjes:['tenen',1]};
+const AMT_PLUR={zak:'zakken',zakje:'zakjes',pak:'pakken',pakje:'pakjes',blik:'blikken',blikje:'blikjes',pot:'potten',potje:'potjes',bos:'bossen',bosje:'bosjes',fles:'flessen',bakje:'bakjes',doos:'dozen',krop:'kroppen',rol:'rollen',tube:'tubes',stengel:'stengels',plak:'plakken'};
+const AMT_SING=Object.fromEntries(Object.entries(AMT_PLUR).map(([a,b])=>[b,a]));
+function splitAmt(t){
+  t=String(t); let inner=null, name=t;
+  const m=t.match(/\(([^)]*)\)\s*$/); if(m){inner=m[1];name=t.slice(0,m.index).trim()}
+  const src=inner!=null?inner:t;
+  const q=src.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:[x×]\s*(\d+(?:[.,]\d+)?)\s*)?([a-z]+)?(?=\s|$)/i);
+  if(!q) return {name,amt:null,raw:inner};
+  let n=parseFloat(q[1].replace(',','.')); if(q[2]) n*=parseFloat(q[2].replace(',','.'));
+  let u=(q[3]||'').toLowerCase(); u=AMT_SING[u]||u;
+  const U=AMT_UNITS[u]||[u,1];
+  if(inner==null) name=t.replace(q[0],' ').replace(/\s+/g,' ').trim()||t;
+  else if(src.replace(q[0],'').trim()) return {name,amt:null,raw:inner}; // bijv. "half blik" of "2 el, fijn"
+  return {name,amt:{n:n*U[1],u:U[0]},raw:inner};
+}
+function fmtAmt(a){
+  let n=a.n,u=a.u; if(u==='g'&&n>=1000&&n%100===0){n=n/1000;u='kg'} if(u==='ml'&&n>=1000&&n%100===0){n=n/1000;u='l'}
+  if(n>1&&AMT_PLUR[u]) u=AMT_PLUR[u];
+  return String(Math.round(n*100)/100).replace('.',',')+(u?' '+u:'');
+}
+function combineAmts(texts){
+  const parts=texts.map(splitAmt), name=cap(parts[0].name);
+  const sums={}, rest=[];
+  parts.forEach(p=>{ if(p.amt){sums[p.amt.u]=(sums[p.amt.u]||0)+p.amt.n} else if(p.raw) rest.push(p.raw) });
+  const out=Object.entries(sums).map(([u,n])=>fmtAmt({n,u})).concat(rest);
+  return out.length?name+' ('+out.join(' + ')+')':name;
 }
 // Bij welke winkel haal je het? Eerst wat jullie zelf kozen, dan vlees naar de slager, anders de gekozen lijst
 function storeFor(text,t){
@@ -1271,21 +1307,33 @@ function inlineEdit(btn,value,save){
 function sendMenu(){
   const t=view.lists[$('menuTarget')?.value]||menuTarget(); if(!t) return;
   const ds=weekDates(UI.week).map(isoOf), all=Object.values(view.items||{});
-  const ops=[], seen=[], per={};
-  ds.forEach(d=>{const m=mealOf(d); if(!m) return; let ch=false;
-    m.ings.forEach(g=>{ if(!g.on||ingStatus(g).s) return; g.sent=true; ch=true;
-      if(seen.some(x=>sameIng(x,g.text))) return; seen.push(g.text);
-      const L=storeFor(g.text,t); per[L.name]=(per[L.name]||0)+1;
-      const old=all.find(i=>i.listId===L.id&&i.done&&sameIng(i.text,g.text));
-      if(old){ops.push({type:'setDone',id:old.id,done:false});return}
-      ops.push({type:'addItem',id:newId(),listId:L.id,text:cap(g.text),by:byValue()});
+  // Alles wat nog op de lijst moet, per ingrediënt samengenomen (ook als het op meerdere dagen staat)
+  const groups=[], changed=new Map();
+  ds.forEach(d=>{const m=mealOf(d); if(!m) return;
+    m.ings.forEach(g=>{ if(!g.on||ingStatus(g).s) return; g.sent=true; changed.set(d,m);
+      const gr=groups.find(x=>sameIng(x.texts[0],g.text)); if(gr) gr.texts.push(g.text); else groups.push({texts:[g.text]});
     });
-    if(ch) ops.push({type:'setMeal',date:d,meal:m});
   });
-  if(!ops.length) return;
+  if(!groups.length) return;
+  const ops=[], per={}; let had=0;
+  groups.forEach(gr=>{
+    const L=storeFor(gr.texts[0],t), want=combineAmts(gr.texts);
+    const open=all.find(i=>i.listId===L.id&&!i.done&&sameIng(i.text,gr.texts[0]));
+    if(open){ // staat er al op: hoeveelheid erbij optellen als dat kan
+      const a=splitAmt(open.text);
+      if(a.amt){ops.push({type:'renameItem',id:open.id,text:combineAmts([open.text,...gr.texts])}); per[L.name]=(per[L.name]||0)+1}
+      else had++;
+      return;
+    }
+    per[L.name]=(per[L.name]||0)+1;
+    const old=all.find(i=>i.listId===L.id&&i.done&&sameIng(i.text,gr.texts[0]));
+    if(old){ops.push({type:'setDone',id:old.id,done:false},{type:'renameItem',id:old.id,text:want});return}
+    ops.push({type:'addItem',id:newId(),listId:L.id,text:want,by:byValue()});
+  });
+  changed.forEach((m,d)=>ops.push({type:'setMeal',date:d,meal:m}));
   queue(ops);
   const parts=Object.entries(per).map(([n,c])=>c+' op '+n);
-  toast(parts.length?parts.join(', ')+' gezet.':'Alles stond er al op.');
+  toast((parts.length?parts.join(', ')+' gezet':'Niets nieuws op de lijst')+(had?' ('+had+' stond'+(had===1?'':'en')+' er al op)':'')+'.');
 }
 
 $('menuView').addEventListener('submit',e=>{
