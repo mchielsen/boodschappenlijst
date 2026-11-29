@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="29-11 16:48">
+<meta name="app-version" content="29-11 16:55">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -326,6 +326,8 @@ main>*,#menuView>*,.stack>*{min-width:0}
 .movepanel .plandays{padding:0}
 .movepanel .pill.swap{background:var(--paper);border:1px dashed var(--accent);color:var(--accent)}
 .mvhint{margin:0;font-size:.78rem;color:var(--muted)}
+/* Typfout-melding onderin, zodat je hem ziet waar je ook typt */
+.panel.typo{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:60;max-width:560px;margin:0 auto;box-shadow:0 8px 28px rgba(0,0,0,.18);max-height:50vh;overflow:auto;background:var(--card)}
 
 #lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .lockbox{width:100%;max-width:340px;display:grid;gap:14px;justify-items:center;text-align:center}
@@ -494,7 +496,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v50';
+const APP_BUILD='boodschappenlijst-v51';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -749,7 +751,7 @@ function startEdit(li,it){
   const finish=save=>{
     if(closed) return; closed=true; UI.editing=null; li.classList.remove('editing');
     const v=cap(inp.value.trim().replace(/\s+/g,' ').slice(0,200)), f=dt.value||null, ops=[];
-    if(save&&v&&v!==it.text) ops.push({type:'renameItem',id:it.id,text:v});
+    if(save&&v&&v!==it.text){ops.push({type:'renameItem',id:it.id,text:v}); setTimeout(()=>checkTypos([{id:it.id,text:v}]),0)}
     if(save&&f!==(it.from||null)) ops.push({type:'setFrom',id:it.id,from:f});
     if(ops.length){queue(ops); if(f&&f!==(it.from||null)&&f>todayStr()) toast('"'+(v||it.text)+'" staat onder Later kopen, vanaf '+fmtDate(f)+'.')}
     else render();
@@ -855,11 +857,16 @@ const BRANDS='honig calve unox knorr maggi bertolli oetker lotus bolletje lipton
 const OK_KEY='bs-known-words';
 function knownWords(){return new Set(parse(lsGet(OK_KEY))||[])}
 function rememberWord(w){const k=knownWords();k.add(w);lsSet(OK_KEY,JSON.stringify([...k].slice(-500)))}
-function vocab(excludeIds){
-  const v=new Set(EXTRA_WORDS.concat(BRANDS));
+function vocab(excludeIds,skipTexts){
+  const v=new Set(EXTRA_WORDS.concat(BRANDS)), skip=skipTexts||new Set();
+  const addText=t=>{if(t&&!skip.has(t)) itemKey(t).split(' ').forEach(w=>w&&v.add(w))};
   KW.forEach(x=>x.k.split(' ').forEach(w=>w.length>1&&v.add(w)));
   Object.keys(view.learned||{}).forEach(k=>k.split(' ').forEach(w=>v.add(w)));
-  Object.values(view.items).forEach(i=>{if(!excludeIds.has(i.id)) itemKey(i.text).split(' ').forEach(w=>v.add(w))});
+  Object.values(view.items).forEach(i=>{if(!excludeIds.has(i.id)) addText(i.text)});
+  // ook woorden uit het weekmenu, jullie gerechten en eetideeën
+  Object.values(view.meals||{}).forEach(m=>{if(!m) return; addText(m.dish); (m.ings||[]).forEach(g=>addText(g.text))});
+  Object.entries(view.recipes||{}).forEach(([k,l])=>{addText(k);(l||[]).forEach(addText)});
+  Object.values(view.ideas||{}).forEach(i=>addText(i.text));
   knownWords().forEach(w=>v.add(w));
   return v;
 }
@@ -877,53 +884,71 @@ function osa(a,b){ // aantal letters verschil (incl. omgedraaide letters)
 function isKnown(t,v){
   if(v.has(t)) return true;
   const base=t.replace(/(tjes|tje|jes|je)$/,''); if(base.length>=3&&v.has(base)) return true; // verkleinwoord
+  for(const suf of ['s','en','n','e']) if(t.endsWith(suf)&&v.has(t.slice(0,-suf.length))) return true; // meervoud
   for(const w of v){ if(w.length>=4&&t.length-w.length>=3&&(t.endsWith(w)||t.startsWith(w))) return true } // samengesteld woord
   return false;
 }
 function suggestWord(t,v){
-  if(t.length<4||/\d/.test(t)||isKnown(t,v)) return null;
+  if(t.length<4||/\d/.test(t)||v.has(t)) return null;
+  // lijkt het op één letter na op een bekend lang woord ("tomatenpuuree")? dan toch voorstellen
+  if(t.length>=7) for(const w of v){ if(w.length>=7&&osa(t,w)===1&&!(t.startsWith(w)&&/^(s|n|e)$/.test(t.slice(w.length)))&&!(w.startsWith(t)&&/^(s|n|e)$/.test(w.slice(t.length)))) return w }
+  if(isKnown(t,v)) return null;
   const max=t.length>=8?2:1; let best=null,bd=9;
   for(const w of v){ if(w.length<3) continue; const d=osa(t,w); if(d<bd||(d===bd&&best&&w.length===t.length&&best.length!==t.length)){bd=d;best=w} }
   return bd<=max?best:null;
 }
+// Eén tekst nalopen: geeft de verbeterde tekst terug, of niets
+function typoFix(text,v){
+  for(const t of norm(text).split(' ')){
+    const sug=suggestWord(t,v); if(!sug) continue;
+    const re=new RegExp('(^|[^\\p{L}])'+t.replace(/[-]/g,'\\-')+'(?=$|[^\\p{L}])','iu');
+    const fixed=cap(text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(re,(m,p)=>p+sug));
+    if(fixed!==text) return {to:fixed,word:t};
+  }
+  return null;
+}
+// Boodschappen op een lijst (nieuw of gewijzigd) nalopen
 function checkTypos(addOps){
   if(!addOps.length) return;
   const ids=new Set(addOps.map(o=>o.id)), v=vocab(ids), found=[];
   for(const op of addOps){
-    const words=norm(op.text).split(' ');
-    for(const t of words){
-      const sug=suggestWord(t,v); if(!sug) continue;
-      const re=new RegExp('(^|[^\\p{L}])'+t.replace(/[-]/g,'\\-')+'(?=$|[^\\p{L}])','iu');
-      const fixed=cap(op.text.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(re,(m,p)=>p+sug));
-      if(fixed!==op.text){found.push({id:op.id,from:op.text,to:fixed,word:t});break}
-    }
+    const f=typoFix(op.text,v); if(!f) continue;
+    found.push({from:op.text,to:f.to,word:f.word,
+      alive:()=>!!view.items[op.id]&&view.items[op.id].text===op.text,
+      apply:()=>{const it=view.items[op.id]; if(!it) return;
+        const dup=itemsOf(it.listId).find(i=>i.id!==it.id&&!i.done&&itemKey(i.text)===itemKey(f.to));
+        if(dup){act({type:'deleteItem',id:op.id});toast('"'+dup.text+'" stond al op de lijst.')}
+        else{act({type:'renameItem',id:op.id,text:f.to});toast('Verbeterd naar "'+f.to+'".')}}});
   }
+  if(found.length) showTypos(found);
+}
+// Andere teksten (weekmenu, ingrediënten, eetideeën): entries = [{text, alive(), apply(verbeterd)}]
+function checkTexts(entries){
+  entries=entries.filter(e=>e&&e.text); if(!entries.length) return;
+  const v=vocab(new Set(),new Set(entries.map(e=>e.text))), found=[];
+  entries.forEach(e=>{const f=typoFix(e.text,v); if(f) found.push({from:e.text,to:f.to,word:f.word,alive:e.alive,
+    apply:()=>{e.apply(f.to);toast('Verbeterd naar "'+f.to+'".')}})});
   if(found.length) showTypos(found);
 }
 function showTypos(list){
   let d=$('typoPanel');
   if(!d){d=document.createElement('div');d.className='panel typo';d.id='typoPanel';document.querySelector('main').prepend(d)}
-  const prev=(d._list||[]).filter(x=>view.items[x.id]);
-  d._list=prev.concat(list.filter(x=>!prev.some(p=>p.id===x.id)));
+  const prev=(d._list||[]).filter(x=>x.alive());
+  d._list=prev.concat(list.filter(x=>!prev.some(p=>p.from===x.from&&p.to===x.to)));
   const draw=()=>{
-    d._list=d._list.filter(x=>view.items[x.id]);
+    d._list=d._list.filter(x=>x.alive());
     if(!d._list.length){d.remove();return}
     d.innerHTML='<label class="lbl">Typfout?</label>'+d._list.map((x,i)=>
       '<div class="typorow"><p>Bedoel je <b>'+esc(x.to)+'</b>?<small>Je typte: '+esc(x.from)+'</small></p>'
       +'<div class="row"><button class="btn" type="button" data-fix="'+i+'">Verbeteren</button><button class="btn sec" type="button" data-keep="'+i+'">Klopt zo</button></div></div>').join('');
   };
-  draw();
+  d._draw=draw; draw();
   d.onclick=e=>{
     const b=e.target.closest('button'); if(!b) return;
     const x=d._list[+(b.dataset.fix??b.dataset.keep)]; if(!x) return;
     d._list=d._list.filter(y=>y!==x);
     if(b.dataset.keep!==undefined){rememberWord(x.word);toast('"'+x.from+'" blijft zo staan. De app onthoudt dit woord.')}
-    else{
-      const it=view.items[x.id];
-      const dup=it&&itemsOf(it.listId).find(i=>i.id!==it.id&&!i.done&&itemKey(i.text)===itemKey(x.to));
-      if(dup){act({type:'deleteItem',id:x.id});toast('"'+dup.text+'" stond al op de lijst.')}
-      else if(it){act({type:'renameItem',id:x.id,text:x.to});toast('Verbeterd naar "'+x.to+'".')}
-    }
+    else x.apply();
     draw();
   };
 }
@@ -1334,7 +1359,22 @@ function setDish(date,dish){
   const hit=findRecipe(dish), ings=mkIngs(hit?hit.ings:[]);
   if(hit&&hit.key!==recipeKey(dish)) toast('Ingrediënten van "'+cap(hit.key)+'" gebruikt. Pas ze gerust aan.');
   saveMeal(date,{dish,ings,by:byValue(),t:Date.now()},false);
+  checkDish(date,dish);
   if(!ings.length) setTimeout(()=>{const f=document.querySelector('.day[data-date="'+date+'"] .ingin');if(f)f.focus()},50);
+}
+// Typfouten in het weekmenu opsporen en een verbetering voorstellen
+function checkDish(date,dish){
+  checkTexts([{text:dish,alive:()=>(meals()[date]||{}).dish===dish,apply:to=>{const m=mealOf(date); if(!m) return;
+    if(!m.ings.length) setDish(date,to); else {m.dish=to; saveMeal(date,m,false)}}}]);
+}
+function checkIngs(date,list){
+  checkTexts(list.map(g=>({text:g.text,
+    alive:()=>((meals()[date]||{}).ings||[]).some(x=>x.id===g.id&&x.text===g.text),
+    apply:to=>{const m=mealOf(date); const x=m&&m.ings.find(y=>y.id===g.id); if(!x) return; x.text=to; x.sent=false; saveMeal(date,m,true)}})));
+}
+function checkIdea(id,text){
+  checkTexts([{text,alive:()=>((view.ideas||{})[id]||{}).text===text,
+    apply:to=>{const it=(view.ideas||{})[id]; if(it) queue([{type:'editIdea',id,text:to,url:it.url||''}])}}]);
 }
 function inlineEdit(btn,value,save){
   const inp=document.createElement('input'); inp.type='text'; inp.value=value; inp.className='edit'; inp.maxLength=80; inp.setAttribute('enterkeyhint','done');
@@ -1383,8 +1423,8 @@ $('menuView').addEventListener('submit',e=>{
   if(e.target.matches('.ingform')){
     const inp=e.target.querySelector('input'); const parts=inp.value.split(',').map(s=>cap(s.trim())).filter(Boolean); inp.value='';
     const m=mealOf(date); if(!m||!parts.length) return;
-    parts.forEach(p=>{if(!m.ings.some(g=>sameIng(g.text,p))) m.ings.push(...mkIngs([p]))});
-    saveMeal(date,m,true);
+    const fresh=[]; parts.forEach(p=>{if(!m.ings.some(g=>sameIng(g.text,p))){const n=mkIngs([p]); m.ings.push(...n); fresh.push(...n)}});
+    saveMeal(date,m,true); checkIngs(date,fresh);
   }
 });
 $('menuView').addEventListener('click',e=>{
@@ -1406,7 +1446,7 @@ $('menuView').addEventListener('click',e=>{
     queue([{type:'setIngStore',key:stemKey(g.text),listId:nx.id}]); return}
   if(a==='tog'){g.on=!g.on; if(g.on) g.sent=false; saveMeal(date,m,false);return}
   if(a==='deling'){m.ings=m.ings.filter(x=>x!==g); saveMeal(date,m,true);return}
-  if(a==='ing'){inlineEdit(b,g.text,v=>{if(!v){m.ings=m.ings.filter(x=>x!==g)}else{g.text=cap(v);g.sent=false} saveMeal(date,m,true)});return}
+  if(a==='ing'){inlineEdit(b,g.text,v=>{if(!v){m.ings=m.ings.filter(x=>x!==g)}else{g.text=cap(v);g.sent=false} saveMeal(date,m,true); if(v) checkIngs(date,[g])});return}
 });
 $('menuView').addEventListener('change',e=>{if(e.target.id==='menuTarget'){UI.target=e.target.value;lsSet('bs-target',UI.target)}});
 // Opslaan zodra je het veld verlaat of op Enter drukt, ook als het toetsenbord geen "Klaar" stuurt
@@ -1461,7 +1501,7 @@ function addIdea(inp){
   const {text,url}=splitIdea(raw); if(!text&&!url) return;
   const dup=ideas().find(i=>(text&&i.text&&itemKey(i.text)===itemKey(text))||(url&&i.url===url));
   if(dup){toast('"'+(dup.text||hostOf(dup.url))+'" staat al bij de eetideeën.');return}
-  queue([{type:'addIdea',id:newId(),text,url,by:byValue()}]);
+  const iid=newId(); queue([{type:'addIdea',id:iid,text,url,by:byValue()}]); if(text) checkIdea(iid,text);
 }
 function ideaClick(a,b){
   const li=b.closest('.idea'); if(!li) return false;
@@ -1469,7 +1509,7 @@ function ideaClick(a,b){
   if(a==='delidea'){queue([{type:'delIdea',id:it.id}]);toast('"'+(it.text||hostOf(it.url))+'" weggehaald');return true}
   if(a==='plan'){UI.planIdea=UI.planIdea===it.id?null:it.id;render();return true}
   if(a==='plando'){UI.planIdea=null;setDish(b.dataset.date,it.text);toast('"'+it.text+'" staat op '+DAYS[(new Date(b.dataset.date+'T12:00').getDay()+6)%7].toLowerCase()+'.');return true}
-  if(a==='idea'){inlineEdit(b,it.text||'',v=>{const p=splitIdea(v); queue([{type:'editIdea',id:it.id,text:p.text||it.text,url:p.url||it.url}])});return true}
+  if(a==='idea'){inlineEdit(b,it.text||'',v=>{const p=splitIdea(v), t=p.text||it.text; queue([{type:'editIdea',id:it.id,text:t,url:p.url||it.url}]); if(t!==it.text) checkIdea(it.id,t)});return true}
   return true;
 }
 
