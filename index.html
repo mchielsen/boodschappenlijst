@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="29-11 16:47">
+<meta name="app-version" content="29-11 16:48">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -324,6 +324,8 @@ main>*,#menuView>*,.stack>*{min-width:0}
 .mvweek{display:grid;gap:4px}
 .mvweek>span{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;font-weight:700;color:var(--muted)}
 .movepanel .plandays{padding:0}
+.movepanel .pill.swap{background:var(--paper);border:1px dashed var(--accent);color:var(--accent)}
+.mvhint{margin:0;font-size:.78rem;color:var(--muted)}
 
 #lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .lockbox{width:100%;max-width:340px;display:grid;gap:14px;justify-items:center;text-align:center}
@@ -492,7 +494,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v49';
+const APP_BUILD='boodschappenlijst-v50';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -1135,17 +1137,22 @@ function movePanel(from){
     +['move','copy'].map(k=>'<button type="button" data-mact="mvmode" data-mode="'+k+'" aria-pressed="'+(UI.moveMode===k)+'">'+(k==='move'?'Verplaatsen':'Kopiëren')+'</button>').join('')+'</div>';
   weeks.forEach((ds,wi)=>{
     h+='<div class="mvweek"><span>Week '+weekNo(ds[0])+' · '+ds[0].getDate()+' '+MSHORT[ds[0].getMonth()]+' – '+ds[6].getDate()+' '+MSHORT[ds[6].getMonth()]+'</span><div class="plandays">'+ds.map((d,i)=>{const iso=isoOf(d), busy=!!meals()[iso], self=iso===from;
-      return '<button class="pill" type="button" data-mact="mvto" data-date="'+iso+'"'+((busy||self||iso<today)?' disabled':'')+(busy&&!self?' title="'+esc(meals()[iso].dish)+'"':'')+'>'+DAYS[i].slice(0,2)+' '+d.getDate()+'</button>'}).join('')+'</div></div>';
+      const swap=busy&&!self&&UI.moveMode==='move';
+      return '<button class="pill'+(swap?' swap':'')+'" type="button" data-mact="mvto" data-date="'+iso+'"'+(((busy&&!swap)||self||iso<today)?' disabled':'')
+        +(busy&&!self?' aria-label="'+(swap?'Omwisselen met ':'Bezet: ')+esc(meals()[iso].dish)+'"':'')+'>'+DAYS[i].slice(0,2)+' '+d.getDate()+(swap?' ⇄':'')+'</button>'}).join('')+'</div></div>';
   });
+  if(UI.moveMode==='move') h+='<p class="mvhint">Dag met ⇄ heeft al een gerecht: tik erop om de twee om te wisselen.</p>';
   return h+'</div>';
 }
 function moveMeal(from,to,mode){
-  const m=mealOf(from); if(!m||meals()[to]) return;
+  const m=mealOf(from), other=mealOf(to); if(!m||(other&&mode!=='move')) return;
   const c=JSON.parse(JSON.stringify(m)); c.t=Date.now();
   if(mode==='copy') c.ings=c.ings.map(g=>({...g,id:newId(),sent:false}));
-  const ops=[{type:'setMeal',date:to,meal:c}]; if(mode==='move') ops.push({type:'setMeal',date:from,meal:null});
+  const ops=[{type:'setMeal',date:to,meal:c}];
+  if(mode==='move') ops.push({type:'setMeal',date:from,meal:other}); // omwisselen als daar al iets stond, anders leeg
   UI.moveFrom=null; queue(ops);
-  const d=new Date(to+'T12:00'); toast('"'+m.dish+'" '+(mode==='move'?'verplaatst':'gekopieerd')+' naar '+DAYS[(d.getDay()+6)%7].toLowerCase()+' '+d.getDate()+' '+MSHORT[d.getMonth()]+'.');
+  const d=new Date(to+'T12:00'), dn=DAYS[(d.getDay()+6)%7].toLowerCase()+' '+d.getDate()+' '+MSHORT[d.getMonth()];
+  toast(other?'"'+m.dish+'" en "'+other.dish+'" omgewisseld.':'"'+m.dish+'" '+(mode==='move'?'verplaatst':'gekopieerd')+' naar '+dn+'.');
 }
 const DAYS=['Maandag','Dinsdag','Woensdag','Donderdag','Vrijdag','Zaterdag','Zondag'];
 
