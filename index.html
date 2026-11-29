@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="29-11 16:14">
+<meta name="app-version" content="29-11 16:20">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -315,6 +315,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 .newhere .linkbtn{color:var(--accent);font-weight:600;font-size:.9rem}
 .storepill{flex:none;font-size:.7rem;font-weight:600;color:var(--ink-2,var(--muted));background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:2px 8px;white-space:nowrap}
 .senttag.bought{color:var(--muted);background:transparent;border:1px solid var(--line)}
+.appver{color:var(--muted);font-size:.75rem;align-self:center}
 
 #lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .lockbox{width:100%;max-width:340px;display:grid;gap:14px;justify-items:center;text-align:center}
@@ -474,7 +475,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 
     <footer>
       <span id="whoami"></span>
-      <span class="footbtns"><button type="button" id="shareBtn">App delen</button><button type="button" id="installBtn">Op beginscherm zetten</button><button type="button" id="lockToggle" hidden>Vingerafdruk instellen</button><button type="button" id="logout">Afmelden</button></span>
+      <span class="footbtns"><span id="appVer" class="appver"></span><button type="button" id="shareBtn">App delen</button><button type="button" id="installBtn">Op beginscherm zetten</button><button type="button" id="lockToggle" hidden>Vingerafdruk instellen</button><button type="button" id="logout">Afmelden</button></span>
     </footer>
   </main>
 </div>
@@ -483,6 +484,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 
 
 <script>
+const APP_BUILD='boodschappenlijst-v47';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -2005,6 +2007,24 @@ setInterval(poll,5000);
 window.addEventListener('online',poll);
 window.addEventListener('focus',poll);
 if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+// Altijd de nieuwste versie: bij openen en bij terugkeren naar de app kijken of er een nieuwere versie online staat
+(function(){
+  const v=$('appVer'); if(v) v.textContent='versie '+APP_BUILD.replace(/^.*-v/,'');
+  async function check(){
+    try{
+      const r=await fetch('sw.js?t='+Date.now(),{cache:'no-store'}); if(!r.ok) return;
+      const m=(await r.text()).match(/const CACHE = '([^']+)'/); if(!m||m[1]===APP_BUILD) return;
+      if(sessionStorage.getItem('bs-upd')===m[1]) return; // niet blijven herladen
+      sessionStorage.setItem('bs-upd',m[1]);
+      if(pending&&pending.length) await flush().catch(()=>{});
+      const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration(); if(reg) await reg.update().catch(()=>{});
+      const html=await fetch('./?t='+Date.now(),{cache:'no-store'}); if(html.ok){const c=await caches.open(m[1]).catch(()=>null); if(c) await c.put('./',html.clone()).catch(()=>{})}
+      location.reload();
+    }catch(e){}
+  }
+  window.addEventListener('load',()=>setTimeout(check,1500));
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') check()});
+})();
 if(lockOn()||token){keepStorage();lsSet('bs-ever','1')}
 if(lockOn()) showLock('',true); else if(token){showApp();offerLock()} else showLogin('');
 </script>

@@ -1,6 +1,6 @@
 /* Boodschappenlijst — service worker: zorgt dat de app opent zonder internet.
    De lijsten zelf komen altijd via api.php en worden in de app bewaard. */
-const CACHE = 'boodschappenlijst-v46';
+const CACHE = 'boodschappenlijst-v47';
 const SHELL = [
   './',
   './index.html',
@@ -11,7 +11,8 @@ const SHELL = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache:'reload' = echt bij GitHub ophalen, niet een oude kopie uit de browser
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -29,7 +30,9 @@ self.addEventListener('fetch', e => {
 
   // Eerst het netwerk (altijd de nieuwste versie), anders de bewaarde kopie.
   e.respondWith(
-    fetch(req, {cache: 'no-cache'}) // altijd bij GitHub controleren of er een nieuwere versie is
+    // Altijd bij GitHub controleren of er een nieuwere versie is. Een pagina-aanvraag ("navigate") mag je niet
+    // met extra opties kopiëren, daarom vragen we dan het adres zelf op.
+    (req.mode === 'navigate' ? fetch(req.url, {cache: 'no-cache', credentials: 'same-origin'}) : fetch(req, {cache: 'no-cache'}))
       .then(res => {
         if (res.ok) {
           const copy = res.clone();
