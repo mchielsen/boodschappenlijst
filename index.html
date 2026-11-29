@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="29-11 16:43">
+<meta name="app-version" content="29-11 16:47">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -316,6 +316,14 @@ main>*,#menuView>*,.stack>*{min-width:0}
 .storepill{flex:none;font-size:.7rem;font-weight:600;color:var(--ink-2,var(--muted));background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:2px 8px;white-space:nowrap}
 .senttag.bought{color:var(--muted);background:transparent;border:1px solid var(--line)}
 .appver{color:var(--muted);font-size:.75rem;align-self:center}
+.mvbtn[aria-expanded="true"]{color:var(--accent);background:var(--accent-soft)}
+.movepanel{display:grid;gap:8px;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.seg{display:flex;gap:0;border:1px solid var(--line);border-radius:999px;overflow:hidden;justify-self:start}
+.seg button{border:0;background:none;padding:5px 12px;font-size:.82rem;font-weight:600;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.mvweek{display:grid;gap:4px}
+.mvweek>span{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;font-weight:700;color:var(--muted)}
+.movepanel .plandays{padding:0}
 
 #lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .lockbox{width:100%;max-width:340px;display:grid;gap:14px;justify-items:center;text-align:center}
@@ -484,7 +492,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v48';
+const APP_BUILD='boodschappenlijst-v49';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -1118,6 +1126,27 @@ let unfolded=new Set();
 function isFolded(d){return !unfolded.has(d)}
 function setFolded(d,on){if(on) unfolded.delete(d); else unfolded.add(d)}
 try{localStorage.removeItem('bs-menu-folded')}catch(e){}
+// Gerecht verplaatsen of kopiëren naar een andere dag (deze en volgende week)
+const MOVESVG='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5h10M10 3l2.5 2.5L10 8M13.5 10.5h-10M6 8l-2.5 2.5L6 13"/></svg>';
+UI.moveFrom=null; UI.moveMode='move';
+function movePanel(from){
+  const weeks=[UI.week,UI.week+1].map(w=>weekDates(w)), today=todayStr();
+  let h='<div class="movepanel"><div class="seg" role="group" aria-label="Wat wil je doen">'
+    +['move','copy'].map(k=>'<button type="button" data-mact="mvmode" data-mode="'+k+'" aria-pressed="'+(UI.moveMode===k)+'">'+(k==='move'?'Verplaatsen':'Kopiëren')+'</button>').join('')+'</div>';
+  weeks.forEach((ds,wi)=>{
+    h+='<div class="mvweek"><span>Week '+weekNo(ds[0])+' · '+ds[0].getDate()+' '+MSHORT[ds[0].getMonth()]+' – '+ds[6].getDate()+' '+MSHORT[ds[6].getMonth()]+'</span><div class="plandays">'+ds.map((d,i)=>{const iso=isoOf(d), busy=!!meals()[iso], self=iso===from;
+      return '<button class="pill" type="button" data-mact="mvto" data-date="'+iso+'"'+((busy||self||iso<today)?' disabled':'')+(busy&&!self?' title="'+esc(meals()[iso].dish)+'"':'')+'>'+DAYS[i].slice(0,2)+' '+d.getDate()+'</button>'}).join('')+'</div></div>';
+  });
+  return h+'</div>';
+}
+function moveMeal(from,to,mode){
+  const m=mealOf(from); if(!m||meals()[to]) return;
+  const c=JSON.parse(JSON.stringify(m)); c.t=Date.now();
+  if(mode==='copy') c.ings=c.ings.map(g=>({...g,id:newId(),sent:false}));
+  const ops=[{type:'setMeal',date:to,meal:c}]; if(mode==='move') ops.push({type:'setMeal',date:from,meal:null});
+  UI.moveFrom=null; queue(ops);
+  const d=new Date(to+'T12:00'); toast('"'+m.dish+'" '+(mode==='move'?'verplaatst':'gekopieerd')+' naar '+DAYS[(d.getDay()+6)%7].toLowerCase()+' '+d.getDate()+' '+MSHORT[d.getMonth()]+'.');
+}
 const DAYS=['Maandag','Dinsdag','Woensdag','Donderdag','Vrijdag','Zaterdag','Zondag'];
 
 function meals(){return (view&&view.meals)||{}}
@@ -1249,7 +1278,10 @@ function renderMenu(){
       const nOp=m.ings.filter(g=>st.get(g.id).s==='op').length, nBuy=m.ings.filter(g=>st.get(g.id).s==='gekocht').length, nTodo=m.ings.filter(g=>g.on&&!st.get(g.id).s).length;
       const tgt=menuTarget();
       h+='<div class="dishrow"><button class="fold" type="button" data-mact="fold" aria-expanded="'+!shut+'" aria-label="Boodschappen '+(shut?'tonen':'verbergen')+'">'+CHEV+'</button>'
-        +'<button class="dishname" type="button" data-mact="dish">'+esc(m.dish)+'</button><button class="x" type="button" data-mact="delmeal" aria-label="Gerecht weghalen">'+XSVG+'</button></div>';
+        +'<button class="dishname" type="button" data-mact="dish">'+esc(m.dish)+'</button>'
+        +'<button class="x mvbtn" type="button" data-mact="mv" aria-expanded="'+(UI.moveFrom===iso)+'" aria-label="Verplaatsen of kopiëren">'+MOVESVG+'</button>'
+        +'<button class="x" type="button" data-mact="delmeal" aria-label="Gerecht weghalen">'+XSVG+'</button></div>';
+      if(UI.moveFrom===iso) h+=movePanel(iso);
       if(shut) h+='<button class="foldsum" type="button" data-mact="fold">'+(m.ings.length
           ?m.ings.length+(m.ings.length===1?' ingrediënt':' ingrediënten')+(nOp?' · '+nOp+' op lijst':'')+(nBuy?' · '+nBuy+' gekocht':'')+(nTodo?' · '+nTodo+' nog op te zetten':'')
           :'Nog geen ingrediënten')+'</button>';
@@ -1356,6 +1388,9 @@ $('menuView').addEventListener('click',e=>{
   if(ideaClick(a,b)) return;
   const day=b.closest('.day'); if(!day) return; const date=day.dataset.date; const m=mealOf(date); if(!m) return;
   const li=b.closest('.ing'), g=li&&m.ings.find(x=>x.id===li.dataset.ing);
+  if(a==='mv'){UI.moveFrom=UI.moveFrom===date?null:date;render();return}
+  if(a==='mvmode'){UI.moveMode=b.dataset.mode;render();return}
+  if(a==='mvto'){moveMeal(date,b.dataset.date,UI.moveMode);return}
   if(a==='fold'){setFolded(date,!isFolded(date));render();return}
   if(a==='dish'){inlineEdit(b,m.dish,v=>setDish(date,v));return}
   if(a==='delmeal'){queue([{type:'setMeal',date,meal:null}]);toast('"'+m.dish+'" weggehaald');return}
