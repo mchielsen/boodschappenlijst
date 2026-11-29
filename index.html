@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="29-11 17:13">
+<meta name="app-version" content="29-11 17:19">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -329,6 +329,10 @@ main>*,#menuView>*,.stack>*{min-width:0}
 /* Typfout-melding onderin, zodat je hem ziet waar je ook typt */
 .panel.typo{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:60;max-width:560px;margin:0 auto;box-shadow:0 8px 28px rgba(0,0,0,.18);max-height:50vh;overflow:auto;background:var(--card)}
 .menusend .btn{flex:1 1 100%}
+button.senttag{border:0;cursor:pointer}
+button.senttag[aria-expanded="true"]{background:var(--accent);color:var(--accent-ink)}
+.ingmove{display:grid;gap:8px;padding:8px 0 10px 30px;border-bottom:1px solid var(--line)}
+.ingmove .plandays{padding:0}
 
 #lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .lockbox{width:100%;max-width:340px;display:grid;gap:14px;justify-items:center;text-align:center}
@@ -497,7 +501,7 @@ main>*,#menuView>*,.stack>*{min-width:0}
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v56';
+const APP_BUILD='boodschappenlijst-v57';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -1180,6 +1184,22 @@ function moveMeal(from,to,mode){
   const d=new Date(to+'T12:00'), dn=DAYS[(d.getDay()+6)%7].toLowerCase()+' '+d.getDate()+' '+MSHORT[d.getMonth()];
   toast(other?'"'+m.dish+'" en "'+other.dish+'" omgewisseld.':'"'+m.dish+'" '+(mode==='move'?'verplaatst':'gekopieerd')+' naar '+dn+'.');
 }
+// Een ingrediënt dat al op een lijst staat naar een andere lijst verplaatsen of er een kopie van maken
+UI.ingMove=null; UI.ingMoveMode='move';
+function ingMovePanel(S){
+  const others=shopLists().filter(l=>l.id!==S.list.id);
+  if(!others.length) return '<li class="ingmove"><p class="mvhint">Er is geen andere boodschappenlijst.</p></li>';
+  return '<li class="ingmove"><div class="seg" role="group" aria-label="Wat wil je doen">'
+    +['move','copy'].map(k=>'<button type="button" data-mact="ingmvmode" data-mode="'+k+'" aria-pressed="'+(UI.ingMoveMode===k)+'">'+(k==='move'?'Verplaatsen':'Kopiëren')+'</button>').join('')+'</div>'
+    +'<div class="plandays">'+others.map(l=>{const has=Object.values(view.items).some(i=>i.listId===l.id&&!i.done&&sameIng(i.text,S.item.text));
+      return '<button class="pill" type="button" data-mact="ingmvto" data-list="'+esc(l.id)+'"'+(has&&UI.ingMoveMode==='copy'?' disabled':'')+'>'+esc(l.name)+'</button>'}).join('')+'</div></li>';
+}
+function moveIng(g,toId,mode){
+  const S=ingStatus(g), L=view.lists[toId]; if(S.s!=='op'||!L) return;
+  UI.ingMove=null;
+  if(mode==='move'){queue([{type:'setList',id:S.item.id,listId:toId},{type:'setIngStore',key:stemKey(g.text),listId:toId}]); toast('"'+S.item.text+'" verplaatst naar '+L.name+'.')}
+  else{queue([{type:'addItem',id:newId(),listId:toId,text:S.item.text,by:byValue()}]); toast('"'+S.item.text+'" staat nu ook op '+L.name+'.')}
+}
 const DAYS=['Maandag','Dinsdag','Woensdag','Donderdag','Vrijdag','Zaterdag','Zondag'];
 
 function meals(){return (view&&view.meals)||{}}
@@ -1216,7 +1236,7 @@ function ingStatus(g){
   const shops=new Set(shopLists().map(l=>l.id)); let bought=false;
   for(const it of Object.values(view.items||{})){
     if(!shops.has(it.listId)||!sameIng(it.text,g.text)) continue;
-    if(!it.done) return {s:'op',list:view.lists[it.listId]};
+    if(!it.done) return {s:'op',list:view.lists[it.listId],item:it};
     bought=true;
   }
   return {s:bought?'gekocht':''};
@@ -1330,10 +1350,11 @@ function renderMenu(){
       else if(m.ings.length) h+='<ul class="ings">'+m.ings.map(g=>{const S=st.get(g.id); return '<li class="ing'+(g.on?'':' off')+(S.s?' sent':'')+'" data-ing="'+esc(g.id)+'">'
         +'<button class="check" type="button" data-mact="tog" aria-pressed="'+!!g.on+'" aria-label="'+(g.on?'Heb ik al: ':'Toch kopen: ')+esc(g.text)+'">'+CHECK+'</button>'
         +'<button class="txt" type="button" data-mact="ing">'+esc(g.text)+'</button>'
-        +(S.s==='op'?'<span class="senttag">op '+esc(shortName(S.list.name))+'</span>'
+        +(S.s==='op'?'<button class="senttag" type="button" data-mact="ingmv" aria-expanded="'+(UI.ingMove===g.id)+'" aria-label="'+esc(g.text)+' staat op '+esc(S.list.name)+': verplaatsen of kopiëren">op '+esc(shortName(S.list.name))+' ▾</button>'
           :S.s==='gekocht'?'<span class="senttag bought">gekocht</span>'
           :g.on&&tgt?'<button class="storepill" type="button" data-mact="store" aria-label="Winkel voor '+esc(g.text)+' wisselen">'+esc(shortName(storeFor(g.text,tgt).name))+'</button>':'')
-        +'<button class="x" type="button" data-mact="deling" aria-label="Weghalen: '+esc(g.text)+'">'+XSVG+'</button></li>'}).join('')+'</ul>';
+        +'<button class="x" type="button" data-mact="deling" aria-label="Weghalen: '+esc(g.text)+'">'+XSVG+'</button></li>'
+        +(UI.ingMove===g.id&&S.s==='op'?ingMovePanel(S):'')}).join('')+'</ul>';
       else if(!shut) h+='<p class="noings">Voeg toe wat je nodig hebt (met komma\'s meerdere tegelijk); de app onthoudt het voor dit gerecht.</p>';
       if(!shut) h+='<form class="ingform"><input type="text" class="ingin" placeholder="+ Ingrediënt" maxlength="80" enterkeyhint="done" autocomplete="off" aria-label="Ingrediënt toevoegen"></form>';
     }
@@ -1444,7 +1465,7 @@ $('menuView').addEventListener('click',e=>{
   if(a==='send'){sendMenu();return}
   if(ideaClick(a,b)) return;
   const day=b.closest('.day'); if(!day) return; const date=day.dataset.date; const m=mealOf(date); if(!m) return;
-  const li=b.closest('.ing'), g=li&&m.ings.find(x=>x.id===li.dataset.ing);
+  const li=b.closest('.ing')||(b.closest('.ingmove')&&b.closest('.ingmove').previousElementSibling), g=li&&m.ings.find(x=>x.id===li.dataset.ing);
   if(a==='mv'){UI.moveFrom=UI.moveFrom===date?null:date;render();return}
   if(a==='mvmode'){UI.moveMode=b.dataset.mode;render();return}
   if(a==='mvto'){moveMeal(date,b.dataset.date,UI.moveMode);return}
@@ -1452,6 +1473,9 @@ $('menuView').addEventListener('click',e=>{
   if(a==='dish'){inlineEdit(b,m.dish,v=>setDish(date,v));return}
   if(a==='delmeal'){queue([{type:'setMeal',date,meal:null}]);toast('"'+m.dish+'" weggehaald');return}
   if(!g) return;
+  if(a==='ingmv'){UI.ingMove=UI.ingMove===g.id?null:g.id;render();return}
+  if(a==='ingmvmode'){UI.ingMoveMode=b.dataset.mode;render();return}
+  if(a==='ingmvto'){moveIng(g,b.dataset.list,UI.ingMoveMode);return}
   if(a==='store'){const shops=shopLists(), cur=storeFor(g.text,menuTarget()), nx=shops[(shops.findIndex(l=>l.id===cur.id)+1)%shops.length];
     queue([{type:'setIngStore',key:stemKey(g.text),listId:nx.id}]); return}
   if(a==='tog'){g.on=!g.on; if(g.on) g.sent=false; saveMeal(date,m,false);return}
@@ -1566,6 +1590,7 @@ function applyOp(s, op){
     case 'deleteItem': delete s.items[op.id]; break;
     case 'setMeal': s.meals=s.meals||{}; if(op.date){ if(op.meal) s.meals[op.date]=op.meal; else delete s.meals[op.date] } break;
     case 'setRecipe': s.recipes=s.recipes||{}; if(op.key){ if(op.ings&&op.ings.length) s.recipes[op.key]=op.ings; else delete s.recipes[op.key] } break;
+    case 'setList': if(it&&op.listId&&s.lists[op.listId]&&kindOf(s.lists[op.listId])!=='trip'){ it.listId=op.listId; delete it.cat } break;
     case 'setIngStore': s.ingStore=s.ingStore||{}; if(op.key){ if(op.listId) s.ingStore[op.key]=op.listId; else delete s.ingStore[op.key] } break;
     case 'addIdea': s.ideas=s.ideas||{}; if(op.id&&!s.ideas[op.id]) s.ideas[op.id]={id:op.id,text:op.text||'',url:op.url||'',by:op.by||'',createdAt:now}; break;
     case 'editIdea': if(s.ideas&&s.ideas[op.id]){s.ideas[op.id].text=op.text||'';s.ideas[op.id].url=op.url||''} break;
