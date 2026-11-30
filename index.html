@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="29-11 17:19">
+<meta name="app-version" content="30-11 10:48">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -501,7 +501,7 @@ button.senttag[aria-expanded="true"]{background:var(--accent);color:var(--accent
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v57';
+const APP_BUILD='boodschappenlijst-v58';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -1233,13 +1233,12 @@ function ingStatus(g){
   // Alleen wat vanuit het weekmenu op de lijst is gezet telt als "op lijst"; zo telt 500 g gehakt op maandag
   // en 500 g op woensdag niet als één keer
   if(!g.sent) return {s:''};
-  const shops=new Set(shopLists().map(l=>l.id)); let bought=false;
+  const shops=new Set(shopLists().map(l=>l.id));
   for(const it of Object.values(view.items||{})){
-    if(!shops.has(it.listId)||!sameIng(it.text,g.text)) continue;
-    if(!it.done) return {s:'op',list:view.lists[it.listId],item:it};
-    bought=true;
+    if(shops.has(it.listId)&&!it.done&&sameIng(it.text,g.text)) return {s:'op',list:view.lists[it.listId],item:it};
   }
-  return {s:bought?'gekocht':''};
+  // op de lijst gezet en daar nu niet meer open: afgevinkt of na het kopen weggehaald
+  return {s:'gekocht'};
 }
 // Hoeveelheden optellen: "Gehakt (500 g)" + "Gehakt (500 g)" → "Gehakt (1000 g)"
 const AMT_UNITS={g:['g',1],gr:['g',1],gram:['g',1],kg:['g',1000],kilo:['g',1000],ml:['ml',1],l:['ml',1000],liter:['ml',1000],
@@ -1351,7 +1350,7 @@ function renderMenu(){
         +'<button class="check" type="button" data-mact="tog" aria-pressed="'+!!g.on+'" aria-label="'+(g.on?'Heb ik al: ':'Toch kopen: ')+esc(g.text)+'">'+CHECK+'</button>'
         +'<button class="txt" type="button" data-mact="ing">'+esc(g.text)+'</button>'
         +(S.s==='op'?'<button class="senttag" type="button" data-mact="ingmv" aria-expanded="'+(UI.ingMove===g.id)+'" aria-label="'+esc(g.text)+' staat op '+esc(S.list.name)+': verplaatsen of kopiëren">op '+esc(shortName(S.list.name))+' ▾</button>'
-          :S.s==='gekocht'?'<span class="senttag bought">gekocht</span>'
+          :S.s==='gekocht'?'<button class="senttag bought" type="button" data-mact="rebuy" aria-label="'+esc(g.text)+' is gekocht. Tik om opnieuw op de lijst te zetten">gekocht</button>'
           :g.on&&tgt?'<button class="storepill" type="button" data-mact="store" aria-label="Winkel voor '+esc(g.text)+' wisselen">'+esc(shortName(storeFor(g.text,tgt).name))+'</button>':'')
         +'<button class="x" type="button" data-mact="deling" aria-label="Weghalen: '+esc(g.text)+'">'+XSVG+'</button></li>'
         +(UI.ingMove===g.id&&S.s==='op'?ingMovePanel(S):'')}).join('')+'</ul>';
@@ -1364,7 +1363,7 @@ function renderMenu(){
   h+=ideasHtml(ds);
   const t=menuTarget(), n=toSend().length;
   h+='<div class="menusend">'+(t
-    ?'<div class="row"><button class="btn" type="button" data-mact="send"'+(n?'':' disabled')+'>'+(n?'Zet '+n+(n===1?' boodschap':' boodschappen')+' op lijst':(planned?'Alles staat al op':'Nog niets gepland'))+'</button>'
+    ?'<div class="row"><button class="btn" type="button" data-mact="send"'+(n?'':' disabled')+'>'+(n?'Zet '+n+(n===1?' boodschap':' boodschappen')+' op lijst':(planned?'Niets meer op te zetten':'Nog niets gepland'))+'</button>'
      +'</div>'
     :'<p class="hint">Maak eerst een boodschappenlijst om ingrediënten op te zetten.</p>')+'</div>';
   mv.innerHTML=h;
@@ -1473,6 +1472,7 @@ $('menuView').addEventListener('click',e=>{
   if(a==='dish'){inlineEdit(b,m.dish,v=>setDish(date,v));return}
   if(a==='delmeal'){queue([{type:'setMeal',date,meal:null}]);toast('"'+m.dish+'" weggehaald');return}
   if(!g) return;
+  if(a==='rebuy'){g.sent=false; g.on=true; saveMeal(date,m,false); toast('"'+g.text+'" kan weer op de lijst. Tik onderaan op "Zet … op lijst".');return}
   if(a==='ingmv'){UI.ingMove=UI.ingMove===g.id?null:g.id;render();return}
   if(a==='ingmvmode'){UI.ingMoveMode=b.dataset.mode;render();return}
   if(a==='ingmvto'){moveIng(g,b.dataset.list,UI.ingMoveMode);return}
