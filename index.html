@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="02-12 16:50">
+<meta name="app-version" content="03-12 07:54">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -501,7 +501,7 @@ button.senttag[aria-expanded="true"]{background:var(--accent);color:var(--accent
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v61';
+const APP_BUILD='boodschappenlijst-v62';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -514,13 +514,13 @@ const $ = id => document.getElementById(id);
 
 /* ---------- AH-looproute ----------
    Namen van de afdelingen: officieel uit de AH-webshop. De volgorde is een eigen inschatting van een
-   gangbare AH-winkel (AH publiceert geen vaste looproute): groente en fruit bij de ingang, dan brood en
+   gangbare AH-winkel (AH publiceert geen vaste looproute): fruit bij de ingang, dan groente, dan brood en
    bakkerij, vlees, zuivel, kaas, houdbaar, non-food en diepvries als laatste. De indeling verschilt per filiaal;
    sleep een product naar een andere afdeling, de app onthoudt dat. */
 const CATS = [
  ['bloemen','AH Bloemenshop','bloemen bloemetje tulpen rozen boeket plant planten kamerplant orchidee orchideeen zonnebloemen chrysanten lelies boeketten'],
- ['groente','Groente, aardappelen','rawit holy basil thaise basilicum zoete aardappel witte kool rode peper rode biet rode ui groente groenten aardappel aardappelen krieltjes sla ijsbergsla rucola veldsla spinazie andijvie boerenkool zuurkool witlof prei ui uien sjalot sjalotten knoflook wortel wortels winterpeen peen komkommer tomaat tomaten cherrytomaten snoeptomaten paprika paprikas courgette aubergine broccoli bloemkool spruitjes spruiten sperziebonen snijbonen champignon champignons paddenstoelen avocado pompoen bieten radijs radijsjes bleekselderij selderij knolselderij venkel asperges peterselie basilicum koriander bieslook bosui lente-ui gember chilipeper roerbakgroente soepgroente kool rodekool spitskool paksoi tauge sugarsnaps peultjes maiskolf pastinaak aardappelschijfjes rauwkost kiemgroenten taugé alfalfa raapstelen postelein knolraap koolrabi rapen schorseneren aardpeer artisjok bosuitjes radicchio kropsla eikenbladsla romainesla lollo wokgroente stamppotgroente groentemix zuurkoolschotel kastanjechampignons oesterzwammen shiitake portobello rode kool chinese kool savooiekool kervel dille tijm rozemarijn munt citroengras jalapeno spitspaprika verse kruiden zeewier lenteui brocolli brocoli'],
  ['fruit','Fruit, verse sappen','blauwe bessen verse jus fruit appel appels peer peren banaan bananen sinaasappel sinaasappels handsinaasappels mandarijn mandarijnen clementine clementines citroen citroenen limoen limoenen druiven aardbei aardbeien bessen frambozen bramen kiwi kiwis mango ananas meloen watermeloen perzik perziken nectarine nectarines pruimen kersen granaatappel grapefruit fruitsalade smoothie chiquita rozijnen gedroogd dadels vijgen abrikozen cranberries passievrucht lychee papaja physalis kaki granaatappelpitjes rabarber fruitbakje fruitmix kumquat'],
+ ['groente','Groente, aardappelen','rawit holy basil thaise basilicum zoete aardappel witte kool rode peper rode biet rode ui groente groenten aardappel aardappelen krieltjes sla ijsbergsla rucola veldsla spinazie andijvie boerenkool zuurkool witlof prei ui uien sjalot sjalotten knoflook wortel wortels winterpeen peen komkommer tomaat tomaten cherrytomaten snoeptomaten paprika paprikas courgette aubergine broccoli bloemkool spruitjes spruiten sperziebonen snijbonen champignon champignons paddenstoelen avocado pompoen bieten radijs radijsjes bleekselderij selderij knolselderij venkel asperges peterselie basilicum koriander bieslook bosui lente-ui gember chilipeper roerbakgroente soepgroente kool rodekool spitskool paksoi tauge sugarsnaps peultjes maiskolf pastinaak aardappelschijfjes rauwkost kiemgroenten taugé alfalfa raapstelen postelein knolraap koolrabi rapen schorseneren aardpeer artisjok bosuitjes radicchio kropsla eikenbladsla romainesla lollo wokgroente stamppotgroente groentemix zuurkoolschotel kastanjechampignons oesterzwammen shiitake portobello rode kool chinese kool savooiekool kervel dille tijm rozemarijn munt citroengras jalapeno spitspaprika verse kruiden zeewier lenteui brocolli brocoli'],
  ['maaltijden','Maaltijden, salades','verse pizza maaltijd maaltijden kant-en-klaar maaltijdsalade salade pastasalade aardappelsalade huzarensalade ovenschotel maaltijdpakket verspakket quiche sushi pannenkoeken poffertjes belegde broodje kant-en-klaarmaaltijd stamppot ovenmaaltijd verse soep verse pasta ravioli tortellini gnocchi verse noedels wokmaaltijd hartige taart pizzabodem pizzadeeg'],
  ['brood','Bakkerij','brood volkorenbrood witbrood bruinbrood tijgerbrood bolletjes broodjes stokbrood pistolets croissant croissants krentenbollen krentenbol afbakbroodjes roggebrood taart appeltaart gebak cake muffins donuts pita naan ciabatta focaccia bagels bloem meel poedersuiker basterdsuiker bakpoeder gist vanillesuiker maizena bakmix cakemix afbakbrood baguette krentenbrood suikerbrood rozijnenbrood speltbrood meergranen desembrood waldkornbrood mueslibollen kaiserbroodjes harde broodjes zachte broodjes worstenbroodje saucijzenbroodje appelflap tompoucen tompouce slagroomtaart vlaai bossche bol eierkoeken cupcakes brownies wafels pannenkoekmix cakemeel zelfrijzend bakmeel'],
  ['vlees','Vlees','filet spekreepjes spekblokjes babi pangang vlees kip kipfilet kippendij kippendijen kippenpoten drumsticks kipstukjes gehakt rundergehakt hamburger hamburgers biefstuk speklappen speklapjes spekjes ontbijtspek lardons rookworst braadworst saucijzen slavinken schnitzel varkenshaas karbonade shoarma gyros satevlees stoofvlees rundvlees lamsvlees kipgehakt kipreepjes kippenvleugels kippenbouten kalkoen kalkoenfilet eendenborst varkensvlees hamlappen procureur spareribs varkensfilet fricandeau runderlappen sukadelappen riblappen entrecote ossenhaas tartaar runderburger lamskotelet lamsrack hertenbiefstuk worstjes chipolata gourmetschotel gourmet fondue ragout halal kipdijfilet kipdij gourmetvlees barbecuevlees balletjes gehaktballetjes kipkerry kipkerrie'],
