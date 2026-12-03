@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="03-12 07:54">
+<meta name="app-version" content="03-12 07:57">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -333,6 +333,18 @@ button.senttag{border:0;cursor:pointer}
 button.senttag[aria-expanded="true"]{background:var(--accent);color:var(--accent-ink)}
 .ingmove{display:grid;gap:8px;padding:8px 0 10px 30px;border-bottom:1px solid var(--line)}
 .ingmove .plandays{padding:0}
+.routelist{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.routelist li{display:flex;align-items:center;gap:8px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:4px 6px 4px 4px}
+.routelist li.dragging{box-shadow:0 6px 18px rgba(0,0,0,.18);border-color:var(--accent);background:var(--card)}
+.routelist .grip{cursor:grab;touch-action:none}
+.routelist .rname{flex:1;min-width:0;font-weight:600;font-size:.92rem}
+.routelist .mini{min-width:32px}
+.routelist .mini[disabled]{opacity:.3}
+.routelist{gap:3px}
+.routelist li{padding:1px 4px 1px 2px;min-height:38px}
+.routelist .rname{font-size:.9rem}
+.routelist .mini{min-width:30px;height:30px;padding:0;font-size:.7rem}
+#routeEdit>.row{position:sticky;bottom:0;background:var(--card);padding:8px 0 calc(8px + env(safe-area-inset-bottom,0px));margin-bottom:-8px}
 
 #lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .lockbox{width:100%;max-width:340px;display:grid;gap:14px;justify-items:center;text-align:center}
@@ -438,6 +450,7 @@ button.senttag[aria-expanded="true"]{background:var(--accent);color:var(--accent
           <div class="divider"></div>
           <label class="switch"><input type="checkbox" id="groupToggle">
             <span>Indelen op AH-looproute<small>Producten worden bij het openen van de app per afdeling gegroepeerd.</small></span></label>
+          <div class="row"><button class="btn sec" type="button" id="routeBtn">Looproute aanpassen</button></div>
         </div>
 
         <div id="tripOpts" class="stack" style="gap:12px">
@@ -461,6 +474,8 @@ button.senttag[aria-expanded="true"]{background:var(--accent);color:var(--accent
           <button class="btn sec" type="button" id="delNo">Nee</button>
         </div>
       </div>
+
+      <div class="panel" id="routeEdit" hidden></div>
 
       <form id="add" autocomplete="off">
         <input type="text" id="itemText" placeholder="Wat moet er mee?" maxlength="200" aria-label="Toevoegen" enterkeyhint="done">
@@ -501,7 +516,7 @@ button.senttag[aria-expanded="true"]{background:var(--accent);color:var(--accent
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v62';
+const APP_BUILD='boodschappenlijst-v63';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -518,7 +533,6 @@ const $ = id => document.getElementById(id);
    bakkerij, vlees, zuivel, kaas, houdbaar, non-food en diepvries als laatste. De indeling verschilt per filiaal;
    sleep een product naar een andere afdeling, de app onthoudt dat. */
 const CATS = [
- ['bloemen','AH Bloemenshop','bloemen bloemetje tulpen rozen boeket plant planten kamerplant orchidee orchideeen zonnebloemen chrysanten lelies boeketten'],
  ['fruit','Fruit, verse sappen','blauwe bessen verse jus fruit appel appels peer peren banaan bananen sinaasappel sinaasappels handsinaasappels mandarijn mandarijnen clementine clementines citroen citroenen limoen limoenen druiven aardbei aardbeien bessen frambozen bramen kiwi kiwis mango ananas meloen watermeloen perzik perziken nectarine nectarines pruimen kersen granaatappel grapefruit fruitsalade smoothie chiquita rozijnen gedroogd dadels vijgen abrikozen cranberries passievrucht lychee papaja physalis kaki granaatappelpitjes rabarber fruitbakje fruitmix kumquat'],
  ['groente','Groente, aardappelen','rawit holy basil thaise basilicum zoete aardappel witte kool rode peper rode biet rode ui groente groenten aardappel aardappelen krieltjes sla ijsbergsla rucola veldsla spinazie andijvie boerenkool zuurkool witlof prei ui uien sjalot sjalotten knoflook wortel wortels winterpeen peen komkommer tomaat tomaten cherrytomaten snoeptomaten paprika paprikas courgette aubergine broccoli bloemkool spruitjes spruiten sperziebonen snijbonen champignon champignons paddenstoelen avocado pompoen bieten radijs radijsjes bleekselderij selderij knolselderij venkel asperges peterselie basilicum koriander bieslook bosui lente-ui gember chilipeper roerbakgroente soepgroente kool rodekool spitskool paksoi tauge sugarsnaps peultjes maiskolf pastinaak aardappelschijfjes rauwkost kiemgroenten taugé alfalfa raapstelen postelein knolraap koolrabi rapen schorseneren aardpeer artisjok bosuitjes radicchio kropsla eikenbladsla romainesla lollo wokgroente stamppotgroente groentemix zuurkoolschotel kastanjechampignons oesterzwammen shiitake portobello rode kool chinese kool savooiekool kervel dille tijm rozemarijn munt citroengras jalapeno spitspaprika verse kruiden zeewier lenteui brocolli brocoli'],
  ['maaltijden','Maaltijden, salades','verse pizza maaltijd maaltijden kant-en-klaar maaltijdsalade salade pastasalade aardappelsalade huzarensalade ovenschotel maaltijdpakket verspakket quiche sushi pannenkoeken poffertjes belegde broodje kant-en-klaarmaaltijd stamppot ovenmaaltijd verse soep verse pasta ravioli tortellini gnocchi verse noedels wokmaaltijd hartige taart pizzabodem pizzadeeg'],
@@ -546,10 +560,19 @@ const CATS = [
  ['huisdier','Huisdier','huisdier kattenvoer hondenvoer kattenbakvulling dierenvoer kattensnoepjes hondensnoepjes kattenbrokken hondenbrokken whiskas felix sheba pedigree brekkies kattenbakkorrels kattensnacks hondensnacks kauwbot vogelzaad visvoer konijnenvoer knaagdiervoer cavia hamstervoer'],
  ['koken','Koken, tafelen, vrije tijd','pannenlikker pannenlikkers spatel spatels garde keukenschaar bakvorm cakevorm springvorm ovenschaal vergiet rasp dunschiller schilmesje koksmes snijplank houten lepel pollepel schuimspaan soeplepel tang keukentang maatbeker mengkom keukenweegschaal deegroller bakpapier-houder pan koekenpan braadpan wok steelpan kookpan ovenwant pannenlap keukengerei vershoudfolie-dispenser batterijen lampjes kaarsen waxinelichtjes servetten houtskool briketten aanmaakblokjes barbecue bbq aansteker lucifers grillspiesen satestokjes batterij gloeilamp ledlamp wegwerpbekers bordjes rietjes ballonnen slingers cadeaupapier wenskaart verjaardagskaart tijdschrift potgrond plantenvoeding koelelement tafelkleed sterretjes'],
  ['diepvries','Diepvries','gyoza gyozas dumplings spinazie a la creme diepvries ijs ijsjes roomijs magnum friet patat frites pizza vissticks bitterballen kroketten frikandel frikandellen loempia loempias ijsblokjes bladerdeeg kipnuggets diepvriesgroente iglo mccain aviko mora jerry edamame'],
+ ['bloemen','AH Bloemenshop','bloemen bloemetje tulpen rozen boeket plant planten kamerplant orchidee orchideeen zonnebloemen chrysanten lelies boeketten'],
  ['overig','Overig','']
 ];
 const CAT_NAME = Object.fromEntries(CATS.map(c=>[c[0],c[1]]));
 const CAT_ORDER = Object.fromEntries(CATS.map((c,i)=>[c[0],i]));
+// Looproute: jullie eigen volgorde (catOrder in de gedeelde data) gaat voor; Overig altijd achteraan
+function routeIds(){
+  const def=CATS.map(c=>c[0]).filter(c=>c!=='overig'), own=(view&&Array.isArray(view.catOrder))?view.catOrder.filter(c=>def.includes(c)):[];
+  const out=own.slice(); def.forEach((c,i)=>{ if(!out.includes(c)){ // nieuwe afdeling: na zijn voorganger in de standaardvolgorde
+    const before=def.slice(0,i).reverse().find(x=>out.includes(x)); out.splice(before?out.indexOf(before)+1:0,0,c) }});
+  return out.concat('overig');
+}
+function routeRank(c){const r=routeIds().indexOf(c); return r<0?999:r}
 const PHRASES = ['zoet beleg','mon chou','chuka wakame','piri piri','peri peri','hete sauzen','gedroogde peterselie','holy basil','five spice','hete saus','gedemineraliseerd water','gedestilleerd water','demi water','za atar','ras el hanout','garam masala','verse kruiden','italiaanse kruiden','provencaalse kruiden','gebakken uitjes','babi pangang','droge worst','verse soep','verse pasta','verse noedels','hartige taart','belegde broodje','gebraden gehakt','filet americain','gerookte makreel','bitter lemon','earl grey','groene thee','mousserende wijn','harde broodjes','zachte broodjes','bossche bol','grana padano','gestampte muisjes','zoute stengels','rode kool','chinese kool','douwe egberts','capri sun','hertog jan','red band','lay s','de ruijter','blue band','zeeuws meisje','old amsterdam','old el paso','witte reus','blauwe bessen','rode peper','verse jus','verse pizza','rode ui','witte kool','rode biet','zoete aardappel','jonge kaas','belegen kaas','oude kaas','geraspte kaas','plakken kaas','kipfilet beleg','halfvolle melk','volle melk','griekse yoghurt','creme fraiche','zure room','cottage cheese','bruisend water','ice tea','red bull','ginger ale','jus d orange','rode wijn','witte wijn','alcoholvrij bier','after sun','wc papier','gerookte zalm','bruine bonen','witte bonen','groene thee','dolce gusto','spinazie a la creme','groene zeep','wc blokjes'];
 const KW = [];
 for(const [cat,,words] of CATS){
@@ -685,7 +708,7 @@ function renderShop(l){
     const fresh=todo.filter(isFresh), settled=todo.filter(i=>!isFresh(i));
     const groups={};
     settled.forEach(i=>{const c=catOf(i);(groups[c]=groups[c]||[]).push(i)});
-    const order=Object.keys(groups).sort((a,b)=>(CAT_ORDER[a]??99)-(CAT_ORDER[b]??99));
+    const rk=routeIds(); const order=Object.keys(groups).sort((a,b)=>(rk.indexOf(a)+1||999)-(rk.indexOf(b)+1||999));
     html='<div class="groups">';
     if(fresh.length) html+='<section class="group new"><div class="ghead"><h3>Net toegevoegd</h3><button class="mini" type="button" id="sortNow">Nu indelen</button></div><ul class="items" data-zone="todo" data-cat="new">'+fresh.map(i=>rowShop(i,true)).join('')+'</ul></section>';
     order.forEach(c=>{html+='<section class="group"><div class="ghead"><h3>'+esc(CAT_NAME[c]||'Overig')+'</h3><span class="gn">'+groups[c].length+'</span></div><ul class="items" data-zone="todo" data-cat="'+c+'">'+groups[c].map(i=>rowShop(i,true)).join('')+'</ul></section>'});
@@ -1116,6 +1139,41 @@ $('manageBtn').addEventListener('click',()=>{
   $('groupToggle').checked=isGrouped(l);
 });
 $('groupToggle').addEventListener('change',e=>{act({type:'setGrouped',id:UI.current,grouped:e.target.checked})});
+/* ---------- Looproute zelf aanpassen (geldt voor iedereen in het huishouden) ---------- */
+let routeDraft=null;
+function drawRoute(){
+  const box=$('routeEdit'); if(!routeDraft){box.hidden=true;return}
+  box.hidden=false;
+  box.innerHTML='<label class="lbl">Looproute</label><p class="hint">Sleep de afdelingen in de volgorde waarin je door jullie winkel loopt. Overig staat altijd achteraan.</p>'
+    +'<ol class="routelist">'+routeDraft.map((c,i)=>'<li data-cat="'+c+'"><span class="grip" aria-hidden="true">'+GRIP+'</span><span class="rname">'+esc(CAT_NAME[c])+'</span>'
+      +'<button class="mini" type="button" data-up="'+i+'" aria-label="'+esc(CAT_NAME[c])+' omhoog"'+(i?'':' disabled')+'>▲</button>'
+      +'<button class="mini" type="button" data-down="'+i+'" aria-label="'+esc(CAT_NAME[c])+' omlaag"'+(i<routeDraft.length-1?'':' disabled')+'>▼</button></li>').join('')+'</ol>'
+    +'<div class="row"><button class="btn" type="button" id="routeSave">Opslaan</button><button class="btn sec" type="button" id="routeCancel">Annuleren</button><button class="btn sec" type="button" id="routeReset">Standaard</button></div>';
+}
+$('routeBtn').addEventListener('click',()=>{routeDraft=routeIds().filter(c=>c!=='overig');closeManage();drawRoute();$('routeEdit').scrollIntoView({block:'start',behavior:'smooth'})});
+$('routeEdit').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  if(b.id==='routeCancel'){routeDraft=null;drawRoute();return}
+  if(b.id==='routeReset'){routeDraft=CATS.map(c=>c[0]).filter(c=>c!=='overig');drawRoute();return}
+  if(b.id==='routeSave'){act({type:'setCatOrder',order:routeDraft});routeDraft=null;drawRoute();toast('Looproute opgeslagen');return}
+  const i=b.dataset.up!==undefined?+b.dataset.up:b.dataset.down!==undefined?+b.dataset.down:-1; if(i<0) return;
+  const j=b.dataset.up!==undefined?i-1:i+1; if(j<0||j>=routeDraft.length) return;
+  [routeDraft[i],routeDraft[j]]=[routeDraft[j],routeDraft[i]]; drawRoute();
+  const btn=$('routeEdit').querySelector('[data-'+(b.dataset.up!==undefined?'up':'down')+'="'+j+'"]'); if(btn&&!btn.disabled) btn.focus();
+});
+// slepen aan de puntjes
+$('routeEdit').addEventListener('pointerdown',e=>{
+  const g=e.target.closest('.grip'); if(!g) return; const li=g.closest('li'), ol=li.parentElement; e.preventDefault();
+  li.classList.add('dragging'); g.setPointerCapture(e.pointerId);
+  const move=ev=>{const sibs=[...ol.children]; const idx=sibs.indexOf(li);
+    const prev=sibs[idx-1], next=sibs[idx+1];
+    // de buren verschuiven, niet het gesleepte item zelf (anders laat de vinger los)
+    if(prev&&ev.clientY<prev.getBoundingClientRect().top+prev.offsetHeight/2) ol.insertBefore(prev,li.nextSibling);
+    else if(next&&ev.clientY>next.getBoundingClientRect().top+next.offsetHeight/2) ol.insertBefore(next,li)};
+  const up=()=>{g.removeEventListener('pointermove',move);g.removeEventListener('pointerup',up);g.removeEventListener('pointercancel',up);
+    routeDraft=[...ol.children].map(x=>x.dataset.cat); drawRoute()};
+  g.addEventListener('pointermove',move);g.addEventListener('pointerup',up);g.addEventListener('pointercancel',up);
+});
 $('addTemplate').addEventListener('click',()=>{addTemplate();closeManage()});
 $('resetTrip').addEventListener('click',()=>{$('resetRow').hidden=true;$('resetConfirm').hidden=false});
 $('resetNo').addEventListener('click',()=>{$('resetConfirm').hidden=true;$('resetRow').hidden=false});
@@ -1591,6 +1649,7 @@ function applyOp(s, op){
     case 'setMeal': s.meals=s.meals||{}; if(op.date){ if(op.meal) s.meals[op.date]=op.meal; else delete s.meals[op.date] } break;
     case 'setRecipe': s.recipes=s.recipes||{}; if(op.key){ if(op.ings&&op.ings.length) s.recipes[op.key]=op.ings; else delete s.recipes[op.key] } break;
     case 'setList': if(it&&op.listId&&s.lists[op.listId]&&kindOf(s.lists[op.listId])!=='trip'){ it.listId=op.listId; delete it.cat } break;
+    case 'setCatOrder': if(Array.isArray(op.order)&&op.order.length) s.catOrder=op.order.map(String).slice(0,60); else delete s.catOrder; break;
     case 'setIngStore': s.ingStore=s.ingStore||{}; if(op.key){ if(op.listId) s.ingStore[op.key]=op.listId; else delete s.ingStore[op.key] } break;
     case 'addIdea': s.ideas=s.ideas||{}; if(op.id&&!s.ideas[op.id]) s.ideas[op.id]={id:op.id,text:op.text||'',url:op.url||'',by:op.by||'',createdAt:now}; break;
     case 'editIdea': if(s.ideas&&s.ideas[op.id]){s.ideas[op.id].text=op.text||'';s.ideas[op.id].url=op.url||''} break;
