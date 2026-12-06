@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="06-12 16:33">
+<meta name="app-version" content="06-12 16:40">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -345,6 +345,24 @@ button.senttag[aria-expanded="true"]{background:var(--accent);color:var(--accent
 .routelist .rname{font-size:.9rem}
 .routelist .mini{min-width:30px;height:30px;padding:0;font-size:.7rem}
 #routeEdit>.row{position:sticky;bottom:0;background:var(--card);padding:8px 0 calc(8px + env(safe-area-inset-bottom,0px));margin-bottom:-8px}
+/* Bewerken van een boodschap: volle breedte, nette velden */
+.item.editing{align-items:flex-start;padding-top:6px;padding-bottom:8px}
+.item.editing .who,.item.editing>.x{display:none}
+.item.editing .check{margin-top:6px}
+.item.editing .grip{margin-top:4px}
+.editbox{flex:1 1 auto;gap:8px}
+.item .editbox input.edit{margin:0;width:100%;box-sizing:border-box;padding:8px 10px;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--accent);border-radius:8px}
+.editbox .fromrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.editbox .fromrow label{flex:0 0 84px;font-size:.85rem;color:var(--muted)}
+.editbox .fromrow input[type=date],.editbox .fromrow select{flex:1 1 150px;min-width:0;height:38px;box-sizing:border-box;padding:6px 8px;font:inherit;font-size:.95rem;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px}
+.editbox .fromrow .mini{margin-left:92px}
+.editbox .row{gap:8px}
+.editbox .row .btn{padding:8px 16px}
+.item.editing{flex-wrap:nowrap}
+.item.editing .editbox{flex:1 1 0;min-width:0}
+.item .editbox input.edit:focus{outline:2px solid var(--accent);outline-offset:-1px}
+.editbox .fromrow label{flex:0 0 76px}
+.editbox .fromrow .mini{margin-left:84px}
 
 #lock{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
 .lockbox{width:100%;max-width:340px;display:grid;gap:14px;justify-items:center;text-align:center}
@@ -516,7 +534,7 @@ button.senttag[aria-expanded="true"]{background:var(--accent);color:var(--accent
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v64';
+const APP_BUILD='boodschappenlijst-v65';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -768,11 +786,13 @@ function startEdit(li,it){
   const t=li.querySelector('.txt'); if(!t) return;
   const box=document.createElement('div'); box.className='editbox';
   box.innerHTML='<input type="text" class="edit" id="edit-'+esc(it.id)+'" maxlength="200" enterkeyhint="done" aria-label="Naam">'
+    +(kindOf(view.lists[it.listId])==='shop'&&shopLists().length>1?'<div class="fromrow"><label for="list-'+esc(it.id)+'">Lijst</label><select id="list-'+esc(it.id)+'">'
+      +shopLists().map(l=>'<option value="'+esc(l.id)+'"'+(l.id===it.listId?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select></div>':'')
     +'<div class="fromrow"><label for="from-'+esc(it.id)+'">Kopen vanaf</label><input type="date" id="from-'+esc(it.id)+'">'
     +'<button type="button" class="mini" data-clear="1">Geen datum</button></div>'
     +'<div class="row"><button type="button" class="btn" data-save="1">Opslaan</button><button type="button" class="btn sec" data-cancel="1">Annuleren</button></div>';
   t.replaceWith(box); li.classList.add('editing'); UI.editing=it.id;
-  const inp=box.querySelector('.edit'), dt=box.querySelector('input[type=date]');
+  const inp=box.querySelector('.edit'), dt=box.querySelector('input[type=date]'), ls=box.querySelector('select');
   inp.value=it.text; dt.value=it.from||''; dt.min=todayStr();
   inp.focus(); try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch(e){}
   let closed=false;
@@ -781,7 +801,11 @@ function startEdit(li,it){
     const v=cap(inp.value.trim().replace(/\s+/g,' ').slice(0,200)), f=dt.value||null, ops=[];
     if(save&&v&&v!==it.text){ops.push({type:'renameItem',id:it.id,text:v}); setTimeout(()=>checkTypos([{id:it.id,text:v}]),0)}
     if(save&&f!==(it.from||null)) ops.push({type:'setFrom',id:it.id,from:f});
-    if(ops.length){queue(ops); if(f&&f!==(it.from||null)&&f>todayStr()) toast('"'+(v||it.text)+'" staat onder Later kopen, vanaf '+fmtDate(f)+'.')}
+    const to=save&&ls&&ls.value!==it.listId?view.lists[ls.value]:null;
+    if(to) ops.push({type:'setList',id:it.id,listId:to.id});
+    if(ops.length){queue(ops);
+      if(to) toast('"'+(v||it.text)+'" verplaatst naar '+to.name+'.');
+      else if(f&&f!==(it.from||null)&&f>todayStr()) toast('"'+(v||it.text)+'" staat onder Later kopen, vanaf '+fmtDate(f)+'.')}
     else render();
   };
   box.addEventListener('keydown',e=>{
