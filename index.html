@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="app-version" content="21-12 18:13">
+<meta name="app-version" content="21-12 18:23">
 <style>
 /* Eén smalle kolom zoals een boodschappenbriefje; vaste kop met lijst-tabs, invoer bovenaan.
    Supermarkt: groepen in AH-looproute. Vakantielijst: nalopen → kopen → inpakken → ingepakt. */
@@ -534,7 +534,7 @@ button.senttag[aria-expanded="true"]{background:var(--accent);color:var(--accent
 
 
 <script>
-const APP_BUILD='boodschappenlijst-v71';
+const APP_BUILD='boodschappenlijst-v72';
 'use strict';
 /* ===== Boodschappenlijst — gedeelde app-logica (TransIP-app én claude.ai-versie) =====
    De opslaglaag (backend-*.js) levert: view {lists, items, learned}, act(op), queue(ops),
@@ -859,11 +859,17 @@ function addItems(raw){
   // Wat staat er al op deze lijst? (vergelijken zonder hoeveelheden: "2 pak melk" = "melk")
   const existing=new Map();
   itemsOf(UI.current).forEach(i=>{const k=itemKey(i.text); if(!existing.has(k)||!i.done) existing.set(k,i)});
-  const ops=[], already=[], back=[], seen=new Set();
+  const ops=[], already=[], back=[], extra=[], seen=new Set();
   for(const {text,from} of parts){
     const k=itemKey(text);
     if(seen.has(k)) continue; seen.add(k);
-    const hit=existing.get(k);
+    let hit=existing.get(k);
+    // Andere hoeveelheid ("Slagroom 250 ml" naast "Slagroom 500 ml"): gewoon erbij zetten, met een melding
+    const amt=t=>norm(t).replace(/(\d)\s+(?=[a-z])/g,'$1');
+    if(hit&&norm(text)!==k&&amt(hit.text)!==amt(text)){
+      const same=itemsOf(UI.current).find(i=>itemKey(i.text)===k&&amt(i.text)===amt(text)&&(!i.done||trip));
+      if(same) hit=same; else {if(!hit.done) extra.push({old:hit,text});hit=null}
+    }
     if(hit&&!trip&&hit.done){ops.push({type:'setDone',id:hit.id,done:false});back.push(hit);continue}
     if(hit){already.push(hit);continue}
     ops.push(Object.assign({type:'addItem',id:newId(),listId:UI.current,text:text.slice(0,200),by:byValue()},from?{from}:{}));
@@ -875,6 +881,7 @@ function addItems(raw){
   const names=a=>a.map(i=>'"'+i.text+'"').join(', ').replace(/, ([^,]*)$/,' en $1');
   const msg=[];
   if(already.length) msg.push(names(already)+(already.length===1?' staat':' staan')+' al op de lijst');
+  extra.forEach(e=>msg.push('"'+e.text+'" is erbij gezet; "'+e.old.text+'" stond al op de lijst'));
   if(back.length) msg.push(names(back)+(back.length===1?' lag':' lagen')+' al in de kar en '+(back.length===1?'staat':'staan')+' weer op de lijst');
   if(dated.length&&!msg.length) toast(dated.length===1?'"'+dated[0].text+'" staat onder Later kopen, vanaf '+fmtDate(dated[0].from)+'.':dated.length+' producten staan onder Later kopen.');
   // Nieuw toegevoegd: even laten oplichten op de plek in de looproute; buiten beeld → melden waar het staat
@@ -892,7 +899,7 @@ function addItems(raw){
     }
   });
   if(msg.length){
-    const added=ops.filter(o=>o.type==='addItem').length;
+    const added=ops.filter(o=>o.type==='addItem').length-extra.length;
     toast(msg.join('. ')+(added?'. De rest is toegevoegd.':'.'));
     requestAnimationFrame(()=>[...already,...back].forEach(i=>{
       const li=document.querySelector('li.item[data-id="'+CSS.escape(i.id)+'"]');
